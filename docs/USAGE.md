@@ -489,6 +489,7 @@ For detailed logs to diagnose issues:
 | Send file (CLI) | `./sparkx send file.zip host:port` |
 | Send text (CLI) | `./sparkx send --text "hello" host:port` |
 | Receive mode (CLI) | `./sparkx receive --save-dir ./downloads` |
+| GUI receive path | In GUI: Choose folder (native dialog) |
 | Check version | `./sparkx --version` |
 | Add peer manually | `POST /peers` with `{"ip":"...","port":...}` |
 | Check health | `curl -sk https://localhost:53317/health` |
