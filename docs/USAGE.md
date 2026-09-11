@@ -107,128 +107,68 @@ https://192.168.1.42:53317
 
 ### UI Layout
 
-The interface is divided into clear sections:
+The web UI is view-based and optimized for both desktop and mobile:
 
-```
-┌───────────────────────────────────────────────────────────┐
-│  ⚡ SparkX          [Tunnel URL]        [Status] [Name]  │  ← Header
-├──────────┬────────────────────┬───────────────────────────┤
-│          │                    │                           │
-│  Devices │   📤 SEND PANEL   │   📥 RECEIVE PANEL       │
-│  (peers) │                    │                           │
-│          │  ┌──────────────┐ │  Incoming transfers       │
-│  Browsers│  │  Drop Zone   │ │  (with progress)          │
-│  (web)   │  │  (files)     │ │                           │
-│          │  └──────────────┘ │  ──────────────────       │
-│          │                    │                           │
-│  ────    │  Outgoing          │  Received Files           │
-│  Save    │  transfers         │  (with download/save)     │
-│  Settings│  (with progress)   │                           │
-│          │                    │                           │
-└──────────┴────────────────────┴───────────────────────────┘
-```
+- **Receive** — Your profile, Quick Save toggle, and incoming transfer list.
+- **Send** — Select files/text/apps → staged list → radar view to pick a device.
+- **History** — Combined Send/Receive history with tags and Clear All.
+- **Transfer** — Dedicated progress view with Cancel/Done controls.
+- **Tunnel** — Tunnel URL and connected tunnel devices (block/end).
+- **Settings** — Transfer controls, appearance, language, server settings, and help.
 
-- **Header** — Logo, tunnel URL (click to copy), connection status, your device name.
-- **Sidebar** — Discovered SparkX devices, connected browsers, save settings.
-- **Send Panel** (left, purple accent) — Drop zone + outgoing transfers.
-- **Receive Panel** (right, green accent) — Incoming transfers + received files.
+On mobile, the bottom nav switches between views.
 
 ### Setting your name
 
-In the top-right corner, type a name for your device (e.g., "Alice's Phone"). This helps other users identify you.
-
-### Selecting a peer
-
-The sidebar shows:
-
-- **Devices** — Other SparkX instances found via mDNS/UDP on your network.
-- **Browsers** — Other browser tabs/devices that have the web UI open.
-
-Click on any peer to select them as the target. The selected peer card gets a purple glow, and the drop zone updates to show "Sending to: [name]".
+In the Receive view, edit your device name. This is the label other peers see.
 
 ---
 
 ## 4. Send Panel
 
-The left panel handles everything related to sending files.
+The Send view uses a staged flow and a radar device picker.
 
-### Sending files
+### Sending files/text/apps
 
-1. **Select a peer** from the sidebar.
-2. **Drag & drop** files onto the drop zone, or **click** it to open a file picker.
-3. SparkX sends only the file metadata (name, size, type) to the receiver first — **no data is uploaded yet**.
-4. The transfer appears in the **Outgoing** list with status "pending" and message "Waiting for acceptance...".
+1. Choose **Files/Media/Paste/Text/Folder/Apps**.
+2. Review the **staged list** (remove individual items or clear all).
+3. Tap **Next** to open the **radar** view.
+4. Tap a device on the radar to send.
+5. The transfer appears in **History** and the **Transfer** view shows live progress.
 
-### Outgoing transfer list
+### Paste/Text
 
-Each outgoing transfer shows:
-
-| Element | Description |
-|---------|-------------|
-| File name | The file(s) being sent |
-| Target | "To: [peer name]" |
-| Status badge | `pending` → `uploading` → `complete` |
-| Progress bar | Purple-blue gradient with shimmer animation while active |
-| Percentage | e.g. "45.2%" |
-| Size | e.g. "23.5 MB / 52.1 MB" |
-| Speed | e.g. "12.3 MB/s" (shown during upload) |
-| Message | Status text like "Uploading..." or "Delivered" |
-
-### What happens after acceptance
-
-When the receiver clicks **Accept**:
-
-1. The sender gets an `upload_ready` signal via WebSocket.
-2. The actual file data is uploaded using XHR with progress tracking.
-3. The progress bar, percentage, and speed update in real-time.
-4. On completion, the status changes to "complete" and message shows "Delivered".
+- **Paste** tries the clipboard first; if blocked, a text box opens for manual paste.
+- **Text** opens a compose box; text is delivered as text and can be copied by the receiver.
 
 ---
 
 ## 5. Receive Panel
 
-The right panel handles incoming files.
+The Receive view focuses on your device and incoming transfers.
 
 ### Incoming transfer prompt
 
-When someone sends you a file, a **pop-up modal** appears showing:
+Incoming requests appear in a modal with **Accept / Reject**.
+You can enable **Auto-accept** or **PIN protection** in Settings.
 
-| Field | Example |
-|-------|---------|
-| From | Alice's Phone |
-| File | presentation.pptx |
-| Size | 15.2 MB |
-| Type | application/vnd.openxmlformats... |
+### Progress and completion
 
-Click **Accept** to begin receiving, or **Reject** to decline.
-
-### Incoming transfer list
-
-After accepting, the transfer appears in the **Incoming** list with:
-
-- A green-cyan progress bar
-- Real-time percentage and speed (broadcast by the server via WebSocket)
-- Status badge: `uploading` → `complete`
-
-### Received Files
-
-Once complete, files appear in the **Received Files** section below the incoming list.
-
-- **Auto-save on** — Files are saved automatically. A green "Saved" badge appears, with a small "↓" button to re-download.
-- **Auto-save off** — A "Download" button appears. Click it to save the file manually.
+- Accepted transfers show live progress in the **Transfer** view.
+- **Quick Save** controls automatic downloads when a transfer completes.
 
 ---
 
 ## 6. Receive Path & Auto-Save Settings
 
-Located at the bottom of the sidebar under **Receive path (this device)**.
+Located in **Settings → Receive** (and **Settings → Media Gallery** for media-only saves).
 
 ### Two kinds of receive path
 
 | Scope | Where it applies | How to set |
 |-------|------------------|------------|
-| **Server** | Where *this* SparkX server saves files it receives (from any sender) | Start with `--receive-dir /path` or set `SPARKX_RECEIVE_DIR`. Shown in **Settings → Connection Info** as "Server receive path". |
-| **Browser (this device)** | Where *your* browser saves files when you receive them | Sidebar: **Change** (Chrome/Edge) to pick a folder. Other browsers: files go to Downloads. |
+| **Server** | Where *this* SparkX server saves files it receives (from any sender) | Start with `--receive-dir /path` or set `SPARKX_RECEIVE_DIR`. Shown in **Settings → Server Info** as "Server receive path". |
+| **Browser (this device)** | Where *your* browser saves files when you receive them | Settings → Receive: **Change** (Chrome/Edge) to pick a folder. **Firefox does not support this API**, so it always uses Downloads there. |
 
 ### Auto-save on receive (toggle)
 
@@ -241,7 +181,7 @@ The setting is persisted in your browser's localStorage.
 
 - By default, files go to your browser's download folder (shown as "Browser default (Downloads)").
 - On Chrome/Edge, click **Change** to pick a folder (File System Access API). The label updates to the chosen folder name.
-- On unsupported browsers, the hint explains that the folder picker is not available and files save to Downloads.
+- **Firefox** does not implement the File System Access API, so the folder picker is unavailable and files save to Downloads.
 
 ---
 
@@ -262,7 +202,7 @@ Sender                Server              Receiver
   │◄── WS: upload_ready │                    │
   │                     │                    │
   │── POST file data ──►│                    │
-  │   (XHR + progress)  │── WS: progress ──►│
+  │   (XHR + progress)  │── WS: progress ──► │
   │◄── WS: progress ────│                    │
   │                     │                    │
   │                     │── WS: complete ───►│
@@ -278,6 +218,16 @@ Sender                Server              Receiver
 5. **Sender** uploads file data via XHR with `upload.onprogress` for local tracking.
 6. **Server** reads the multipart stream, saves files to disk, and broadcasts progress to both sender and receiver via WebSocket.
 7. On **completion**, the server notifies the receiver with download links. If auto-save is on, the browser downloads the file automatically.
+
+---
+
+### Web UI send flow
+
+1. **Select files/text/apps** in the Send view (Files/Media/Paste/Text/Folder/Apps).
+2. **Review staged items** (remove individual items or clear all).
+3. Tap **Next** to open the **radar** view and choose a device.
+4. The receiver sees an **incoming transfer** prompt; on accept, upload starts.
+5. Both sides can open the **Transfer** view for live progress/speed; **Cancel** is available anytime and **Done** appears after completion.
 
 ---
 
@@ -347,7 +297,7 @@ The **tunnel URL** lets any device participate without installing SparkX.
 
 1. **Machine A** runs `sparkx` and gets a tunnel URL like `https://192.168.1.42:53317`.
 2. **Machine B** (phone, tablet, any device) opens that URL in a browser.
-3. Machine B sees Machine A and any other connected devices in the sidebar.
+3. Machine B sees Machine A and any other connected devices in the Send radar/device list.
 4. Both can send and receive files through the SparkX server acting as a relay.
 5. No installation needed on Machine B — just a browser.
 
@@ -377,7 +327,7 @@ If mDNS is blocked (some corporate networks, certain routers), SparkX falls back
 
 ### Browser peers
 
-Browser clients connected via the tunnel URL are automatically discovered and appear in the "Browsers" section of the sidebar. These are tracked via WebSocket connections.
+Browser clients connected via the tunnel URL are automatically discovered and appear in the **Tunnel** view. These are tracked via WebSocket connections.
 
 ### Manual peer entry
 
@@ -491,7 +441,7 @@ The WebSocket connection was lost. The UI will automatically reconnect. If it pe
 
 ### Files are not auto-saving
 
-- Check that "Auto-save on receive" is toggled on in the sidebar settings.
+- Check that "Auto-save on receive" is toggled on in Settings → Receive.
 - Some browsers block auto-downloads. Check your browser's download settings.
 - If using the File System Access API (custom folder), the browser may re-prompt for permission after a page refresh.
 
@@ -542,6 +492,6 @@ For detailed logs to diagnose issues:
 | Check version | `./sparkx --version` |
 | Add peer manually | `POST /peers` with `{"ip":"...","port":...}` |
 | Check health | `curl -sk https://localhost:53317/health` |
-| Build | `make build` |
+| Build CLI | `make build` |
 | Run tests | `make test` |
-| Cross-compile | `make cross` |
+| Cross-compile CLI | `make cross` |
