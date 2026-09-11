@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/estra/sparkx/internal/transfer"
@@ -30,6 +31,7 @@ var upgrader = websocket.Upgrader{
 type Handler struct {
 	hub        *Hub
 	logger     *slog.Logger
+	mu         sync.RWMutex
 	receiveDir string // base directory for received uploads; empty means use default
 }
 
@@ -37,8 +39,20 @@ func NewHandler(hub *Hub, logger *slog.Logger, receiveDir string) *Handler {
 	return &Handler{hub: hub, logger: logger, receiveDir: receiveDir}
 }
 
+// SetReceiveDir sets the directory where received files are saved.
+func (h *Handler) SetReceiveDir(dir string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.receiveDir = dir
+	if h.hub != nil {
+		h.hub.SetReceivePath(dir)
+	}
+}
+
 // webTransferBaseDir returns the base directory for web uploads. Prefers h.receiveDir if set.
 func (h *Handler) webTransferBaseDir() string {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
 	if h.receiveDir != "" {
 		return h.receiveDir
 	}
@@ -428,4 +442,3 @@ func sanitizeRelPath(name string) string {
 	}
 	return filepath.Join(clean...)
 }
-
