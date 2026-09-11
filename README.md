@@ -27,12 +27,12 @@ SparkX transfers files directly between devices on the same LAN — no cloud, no
 
 | Feature | Description |
 |---------|-------------|
-| **Web UI** | Built-in browser frontend with split Send/Receive panels, drag & drop, live progress |
+| **Web UI** | Built-in browser frontend with Receive/Send/History/Transfer views, radar device picker, drag & drop, live progress |
 | **Auto-discovery** | Finds peers via mDNS (zeroconf) + UDP broadcast fallback |
 | **SparkX Tunnel** | Any device on your network can connect via a URL — no install needed |
 | **Two-phase transfer** | Receiver sees file details and accepts/rejects before upload begins |
 | **Live progress** | Real-time progress bar, percentage, speed, and size on both sender and receiver |
-| **Auto-save** | Files auto-download on completion; optional custom save folder (browser: File System Access API; desktop: native folder picker) |
+| **Auto-save** | Files auto-download on completion; optional custom save folder via File System Access API |
 | **TLS by default** | Self-signed ECDSA certificates, trust-on-first-use |
 | **File & text transfer** | Send files or clipboard text to any discovered peer |
 | **Chunked parallel transfer** | Splits large files into chunks, sends via 8 goroutines |
@@ -99,6 +99,12 @@ Open the **Tunnel URL** in any browser on your network to start sharing files.
 
 The web UI is served automatically when SparkX starts. Open the tunnel URL in any browser — no installation needed on the other device.
 
+Highlights:
+- **Send flow**: pick files/text/apps → staged list (remove individual items) → radar view to select a device.
+- **Receive flow**: incoming request modal, live progress, and a dedicated **Transfer** screen with Cancel/Done.
+- **History**: single combined history list with Send/Receive tags and Clear All.
+- **Settings**: protocol/chunk size, auto-accept + PIN, media gallery folder, themes, language, server port, discovery timeout.
+
 ### Layout
 
 The interface is split into two distinct panels:
@@ -119,7 +125,7 @@ The interface is split into two distinct panels:
 ### Receive path & auto-save
 
 - **Server receive path** — Where the server saves files it receives. Set at startup with `--receive-dir` or `SPARKX_RECEIVE_DIR`; shown in web UI **Settings → Connection Info**.
-- **Browser receive path** — In the sidebar under **Receive path (this device)**: where *your* browser saves received files. On Chrome/Edge click **Change** to pick a folder; on other browsers files go to Downloads.
+- **Browser receive path** — In the sidebar under **Receive path (this device)**: where *your* browser saves received files. On Chrome/Edge click **Change** to pick a folder (File System Access API). **Firefox does not support this API**, so it always uses the Downloads folder there.
 - **Auto-save toggle** — On by default; files download automatically when a transfer completes.
 
 ## API Endpoints
@@ -144,7 +150,14 @@ The interface is split into two distinct panels:
 | `POST` | `/api/request-transfer/{peerID}` | Request transfer (metadata only) |
 | `POST` | `/api/upload/{transferID}` | Upload file data (after acceptance) |
 | `GET` | `/api/download/{transferID}/{filePath...}` | Download received file (supports nested paths) |
-| `GET` | `/api/server-info` | Server info (device name, TLS, receive path, etc.) |
+| `GET` | `/api/peers` | List discovered peers (web UI) |
+| `GET` | `/api/server-info` | Server info (device name, TLS, receive path, port, etc.) |
+| `POST` | `/api/tls-toggle` | Restart server with TLS on/off |
+| `POST` | `/api/server-settings` | Apply server settings (port, discovery timeout, TLS) |
+| `GET` | `/api/apps` | List installed apps (best-effort) |
+| `GET` | `/api/apps/download/{appID}` | Download an app package by ID |
+| `POST` | `/api/tunnel/close/{clientID}` | Close a tunnel client connection |
+| `POST` | `/api/tunnel/block/{clientID}` | Block a tunnel client connection |
 
 ## Configuration
 
@@ -157,7 +170,7 @@ The interface is split into two distinct panels:
 | `--chunk-size` | `2097152` (2MB) | Chunk size in bytes |
 | `--debug` | `false` | Enable debug logging |
 | `--log-format` | `text` | Log format: `text` or `json` |
-| `--no-tls` | `false` | Use HTTP instead of HTTPS (e.g. for GUI or trusted LAN) |
+| `--no-tls` | `false` | Use HTTP instead of HTTPS (e.g. for trusted LAN) |
 | `--receive-dir` | `~/.sparkx/web-transfers` | Directory where received files are saved (web uploads) |
 
 **Environment variables:** `SPARKX_PORT`, `SPARKX_DEVICE_NAME`, `SPARKX_CHUNK_SIZE`, `SPARKX_DEBUG`, `SPARKX_LOG_FORMAT`, `SPARKX_RECEIVE_DIR`
