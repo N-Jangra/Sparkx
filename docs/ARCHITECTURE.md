@@ -175,7 +175,7 @@ When you run `./sparkx`, here is exactly what happens, in order:
 
 ```
 sparkx/
-├── cmd/sparkx/main.go          # Entry point, CLI routing, startup orchestration
+├── cmd/sparkx/main.go          # CLI entry point: server, send, receive, startup
 │
 ├── internal/
 │   ├── config/
