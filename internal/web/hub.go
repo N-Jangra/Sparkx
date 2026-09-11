@@ -221,7 +221,7 @@ func NewHub(logger *slog.Logger, serverName, tunnelURL string, getPeers func() [
 	}
 }
 
-// SetReceivePath updates the server info receive path.
+// SetReceivePath updates the server info receive path (e.g. when user picks folder in GUI).
 func (h *Hub) SetReceivePath(path string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
