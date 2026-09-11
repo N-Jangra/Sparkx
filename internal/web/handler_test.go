@@ -33,7 +33,16 @@ func newTestHub() *Hub {
 func newTestHandler() (*Handler, *Hub) {
 	hub := newTestHub()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return NewHandler(hub, logger, ""), hub
+	return NewHandler(hub, logger, "", nil, nil), hub
+}
+
+func newTestHandlerWithRestart(
+	restartTLS func(enable bool) error,
+	restartServer func(opts RestartOptions) error,
+) (*Handler, *Hub) {
+	hub := newTestHub()
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	return NewHandler(hub, logger, "", restartTLS, restartServer), hub
 }
 
 // ─── /api/server-info ───────────────────────────────────────────────────────
@@ -102,6 +111,156 @@ func TestServerInfoReflectsChanges(t *testing.T) {
 	}
 	if info.Port != 8080 {
 		t.Errorf("Port = %d, want 8080", info.Port)
+	}
+}
+
+// ─── /api/tls-toggle ────────────────────────────────────────────────────────
+
+func TestTLSToggleEndpoint(t *testing.T) {
+	called := false
+	var got bool
+	h, _ := newTestHandlerWithRestart(func(enable bool) error {
+		called = true
+		got = enable
+		return nil
+	}, nil)
+
+	body, _ := json.Marshal(map[string]any{"tls_enabled": false})
+	req := httptest.NewRequest(http.MethodPost, "/api/tls-toggle", bytes.NewReader(body))
+	rr := httptest.NewRecorder()
+
+	h.handleTLSToggle(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rr.Code)
+	}
+	if !called {
+		t.Fatal("restartTLS not called")
+	}
+	if got != false {
+		t.Errorf("tls_enabled = %v, want false", got)
+	}
+}
+
+func TestTLSToggleEndpointNotSupported(t *testing.T) {
+	h, _ := newTestHandler()
+	req := httptest.NewRequest(http.MethodPost, "/api/tls-toggle", strings.NewReader(`{"tls_enabled":true}`))
+	rr := httptest.NewRecorder()
+	h.handleTLSToggle(rr, req)
+	if rr.Code != http.StatusNotImplemented {
+		t.Fatalf("status = %d, want 501", rr.Code)
+	}
+}
+
+// ─── /api/server-settings ───────────────────────────────────────────────────
+
+func TestServerSettingsEndpoint(t *testing.T) {
+	called := false
+	var got RestartOptions
+	h, _ := newTestHandlerWithRestart(nil, func(opts RestartOptions) error {
+		called = true
+		got = opts
+		return nil
+	})
+
+	body := `{"tls_enabled":true,"port":8443,"discovery_timeout_sec":60}`
+	req := httptest.NewRequest(http.MethodPost, "/api/server-settings", strings.NewReader(body))
+	rr := httptest.NewRecorder()
+
+	h.handleServerSettings(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rr.Code)
+	}
+	if !called {
+		t.Fatal("restartServer not called")
+	}
+	if got.TLSEnabled == nil || *got.TLSEnabled != true {
+		t.Errorf("tls_enabled = %v, want true", got.TLSEnabled)
+	}
+	if got.Port == nil || *got.Port != 8443 {
+		t.Errorf("port = %v, want 8443", got.Port)
+	}
+	if got.DiscoveryTimeoutSec == nil || *got.DiscoveryTimeoutSec != 60 {
+		t.Errorf("discovery_timeout_sec = %v, want 60", got.DiscoveryTimeoutSec)
+	}
+}
+
+func TestServerSettingsEndpointNotSupported(t *testing.T) {
+	h, _ := newTestHandler()
+	req := httptest.NewRequest(http.MethodPost, "/api/server-settings", strings.NewReader(`{"port":53317}`))
+	rr := httptest.NewRecorder()
+	h.handleServerSettings(rr, req)
+	if rr.Code != http.StatusNotImplemented {
+		t.Fatalf("status = %d, want 501", rr.Code)
+	}
+}
+
+// ─── /api/tunnel ────────────────────────────────────────────────────────────
+
+func TestTunnelCloseEndpoint(t *testing.T) {
+	h, hub := newTestHandler()
+	client := &Client{ID: "c1", IP: "1.2.3.4", done: make(chan struct{})}
+	hub.mu.Lock()
+	hub.clients["c1"] = client
+	hub.mu.Unlock()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/tunnel/close/c1", nil)
+	req.SetPathValue("clientID", "c1")
+	rr := httptest.NewRecorder()
+	h.handleTunnelClose(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rr.Code)
+	}
+	select {
+	case <-client.done:
+	default:
+		t.Fatal("client.done not closed")
+	}
+}
+
+func TestTunnelBlockEndpoint(t *testing.T) {
+	h, hub := newTestHandler()
+	client := &Client{ID: "c2", IP: "5.6.7.8", done: make(chan struct{})}
+	hub.mu.Lock()
+	hub.clients["c2"] = client
+	hub.mu.Unlock()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/tunnel/block/c2", nil)
+	req.SetPathValue("clientID", "c2")
+	rr := httptest.NewRecorder()
+	h.handleTunnelBlock(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rr.Code)
+	}
+	if !hub.blocked["c2"] {
+		t.Fatal("client ID not blocked")
+	}
+	if !hub.blocked["5.6.7.8"] {
+		t.Fatal("client IP not blocked")
+	}
+}
+
+// ─── /api/apps ──────────────────────────────────────────────────────────────
+
+func TestAppsEndpointReturnsJSON(t *testing.T) {
+	h, _ := newTestHandler()
+	req := httptest.NewRequest(http.MethodGet, "/api/apps", nil)
+	rr := httptest.NewRecorder()
+
+	h.handleApps(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rr.Code)
+	}
+	if ct := rr.Header().Get("Content-Type"); ct != "application/json" {
+		t.Errorf("Content-Type = %q, want application/json", ct)
+	}
+	var apps []AppInfo
+	if err := json.NewDecoder(rr.Body).Decode(&apps); err != nil {
+		t.Fatalf("decode error: %v", err)
 	}
 }
 
