@@ -184,6 +184,16 @@ The interface is split into two distinct panels:
 | Text/code files | Gzip compressed | ~30-70% smaller |
 | QUIC transport | UDP-based, lower latency | Better on lossy networks |
 
+## Makefile targets
+
+| Target | Description |
+|--------|-------------|
+| `make build` | Build CLI binary `sparkx` |
+| `make run` | Build and run `sparkx` |
+| `make test` | Run tests |
+| `make clean` | Remove `sparkx` and cross-build binaries |
+| `make cross` | Cross-compile CLI for linux/darwin/windows |
+
 ## Cross-Compile
 
 ```bash
@@ -206,7 +216,9 @@ See [docs/SECURITY.md](docs/SECURITY.md) for the full threat model and trust doc
 
 ```
 sparkx/
-├── cmd/sparkx/          # CLI entry point
+├── cmd/
+│   ├── sparkx/          # CLI entry point (server, send, receive)
+│
 ├── internal/
 │   ├── config/          # Flags, env vars, validation
 │   ├── logging/         # Structured logging (slog)
