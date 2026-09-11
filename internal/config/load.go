@@ -13,6 +13,7 @@ const (
 	defaultPort      = 53317
 	defaultChunkSize = 2 * 1024 * 1024
 	defaultLogFormat = "text"
+	defaultDiscoveryTimeoutSec = 30
 )
 
 var defaultDeviceAdjectives = []string{
@@ -49,6 +50,7 @@ func Load(args []string) (Config, error) {
 		ChunkSize:  intFromEnv("SPARKX_CHUNK_SIZE", defaultChunkSize),
 		Debug:      boolFromEnv("SPARKX_DEBUG", false),
 		LogFormat:  stringFromEnv("SPARKX_LOG_FORMAT", defaultLogFormat),
+		DiscoveryTimeoutSec: intFromEnv("SPARKX_DISCOVERY_TIMEOUT", defaultDiscoveryTimeoutSec),
 		ReceiveDir: stringFromEnv("SPARKX_RECEIVE_DIR", ""),
 	}
 
@@ -59,6 +61,7 @@ func Load(args []string) (Config, error) {
 	fs.BoolVar(&cfg.Debug, "debug", cfg.Debug, "enable debug output")
 	fs.StringVar(&cfg.LogFormat, "log-format", cfg.LogFormat, "log format: text|json")
 	fs.BoolVar(&cfg.NoTLS, "no-tls", cfg.NoTLS, "disable TLS for max speed on trusted LANs")
+	fs.IntVar(&cfg.DiscoveryTimeoutSec, "discovery-timeout", cfg.DiscoveryTimeoutSec, "peer discovery timeout in seconds")
 	fs.StringVar(&cfg.ReceiveDir, "receive-dir", cfg.ReceiveDir, "directory where received files are saved (default: ~/.sparkx/web-transfers)")
 
 	if err := fs.Parse(args); err != nil {
@@ -80,6 +83,9 @@ func validate(cfg Config) error {
 	}
 	if cfg.ChunkSize <= 0 {
 		return fmt.Errorf("invalid chunk size %d: must be > 0", cfg.ChunkSize)
+	}
+	if cfg.DiscoveryTimeoutSec <= 0 {
+		return fmt.Errorf("invalid discovery timeout %d: must be > 0", cfg.DiscoveryTimeoutSec)
 	}
 	if cfg.LogFormat != "text" && cfg.LogFormat != "json" {
 		return fmt.Errorf("invalid log format %q: must be text or json", cfg.LogFormat)
