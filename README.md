@@ -32,7 +32,7 @@ SparkX transfers files directly between devices on the same LAN — no cloud, no
 | **SparkX Tunnel** | Any device on your network can connect via a URL — no install needed |
 | **Two-phase transfer** | Receiver sees file details and accepts/rejects before upload begins |
 | **Live progress** | Real-time progress bar, percentage, speed, and size on both sender and receiver |
-| **Auto-save** | Files auto-download on completion; optional custom save folder via File System Access API |
+| **Auto-save** | Files auto-download on completion; optional custom save folder (browser: File System Access API) |
 | **TLS by default** | Self-signed ECDSA certificates, trust-on-first-use |
 | **File & text transfer** | Send files or clipboard text to any discovered peer |
 | **Chunked parallel transfer** | Splits large files into chunks, sends via 8 goroutines |
@@ -200,7 +200,7 @@ The interface is split into two distinct panels:
 make cross
 ```
 
-Produces binaries for: `linux/amd64`, `linux/arm64`, `darwin/amd64`, `darwin/arm64`, `windows/amd64`.
+Produces CLI binaries for: `linux/amd64`, `linux/arm64`, `darwin/amd64`, `darwin/arm64`, `windows/amd64`.
 
 ## Security
 
@@ -217,8 +217,7 @@ See [docs/SECURITY.md](docs/SECURITY.md) for the full threat model and trust doc
 ```
 sparkx/
 ├── cmd/
-│   ├── sparkx/          # CLI entry point (server, send, receive)
-│
+│   └── sparkx/          # CLI entry point (server, send, receive)
 ├── internal/
 │   ├── config/          # Flags, env vars, validation
 │   ├── logging/         # Structured logging (slog)
