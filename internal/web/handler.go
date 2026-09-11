@@ -33,13 +33,29 @@ type Handler struct {
 	logger     *slog.Logger
 	mu         sync.RWMutex
 	receiveDir string // base directory for received uploads; empty means use default
+	restartTLS func(enable bool) error
+	restartServer func(opts RestartOptions) error
+	appsMu     sync.Mutex
+	apps       map[string]AppInfo
 }
 
-func NewHandler(hub *Hub, logger *slog.Logger, receiveDir string) *Handler {
-	return &Handler{hub: hub, logger: logger, receiveDir: receiveDir}
+type RestartOptions struct {
+	TLSEnabled           *bool `json:"tls_enabled,omitempty"`
+	Port                 *int  `json:"port,omitempty"`
+	DiscoveryTimeoutSec  *int  `json:"discovery_timeout_sec,omitempty"`
 }
 
-// SetReceiveDir sets the directory where received files are saved.
+func NewHandler(hub *Hub, logger *slog.Logger, receiveDir string, restartTLS func(enable bool) error, restartServer func(opts RestartOptions) error) *Handler {
+	return &Handler{
+		hub: hub,
+		logger: logger,
+		receiveDir: receiveDir,
+		restartTLS: restartTLS,
+		restartServer: restartServer,
+	}
+}
+
+// SetReceiveDir sets the directory where received files are saved (e.g. from GUI folder picker).
 func (h *Handler) SetReceiveDir(dir string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -77,6 +93,12 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/download/{transferID}/{filePath...}", h.handleDownload)
 	mux.HandleFunc("GET /api/peers", h.handlePeers)
 	mux.HandleFunc("GET /api/server-info", h.handleServerInfo)
+	mux.HandleFunc("POST /api/tls-toggle", h.handleTLSToggle)
+	mux.HandleFunc("POST /api/server-settings", h.handleServerSettings)
+	mux.HandleFunc("GET /api/apps", h.handleApps)
+	mux.HandleFunc("GET /api/apps/download/{appID}", h.handleAppDownload)
+	mux.HandleFunc("POST /api/tunnel/close/{clientID}", h.handleTunnelClose)
+	mux.HandleFunc("POST /api/tunnel/block/{clientID}", h.handleTunnelBlock)
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
@@ -111,11 +133,18 @@ func (h *Handler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	if idx := strings.LastIndex(clientIP, ":"); idx > 0 {
 		clientIP = clientIP[:idx]
 	}
+	tunnel := false
+	if h.hub != nil && h.hub.tunnelURL != "" {
+		if u, err := url.Parse(h.hub.tunnelURL); err == nil && u.Host != "" && strings.HasPrefix(r.Host, u.Host) {
+			tunnel = true
+		}
+	}
 
 	client := &Client{
 		ID:        randomID(),
 		Name:      RandomName(),
 		IP:        clientIP,
+		Tunnel:    tunnel,
 		hub:       h.hub,
 		conn:      conn,
 		send:      make(chan []byte, 256),
@@ -407,7 +436,140 @@ func (h *Handler) handlePeers(w http.ResponseWriter, _ *http.Request) {
 
 func (h *Handler) handleServerInfo(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(h.hub.ServerInfo)
+	_ = json.NewEncoder(w).Encode(h.hub.ServerInfoSnapshot())
+}
+
+func (h *Handler) handleTLSToggle(w http.ResponseWriter, r *http.Request) {
+	if h.restartTLS == nil {
+		http.Error(w, `{"error":"restart not supported"}`, http.StatusNotImplemented)
+		return
+	}
+	var body struct {
+		TLSEnabled bool `json:"tls_enabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, `{"error":"invalid json"}`, http.StatusBadRequest)
+		return
+	}
+	if err := h.restartTLS(body.TLSEnabled); err != nil {
+		http.Error(w, `{"error":"restart failed"}`, http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+}
+
+func (h *Handler) handleServerSettings(w http.ResponseWriter, r *http.Request) {
+	if h.restartServer == nil {
+		http.Error(w, `{"error":"restart not supported"}`, http.StatusNotImplemented)
+		return
+	}
+	var body RestartOptions
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, `{"error":"invalid json"}`, http.StatusBadRequest)
+		return
+	}
+	if err := h.restartServer(body); err != nil {
+		http.Error(w, `{"error":"restart failed"}`, http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+}
+
+func (h *Handler) handleApps(w http.ResponseWriter, _ *http.Request) {
+	apps, err := ListApps()
+	if err != nil {
+		h.logger.Error("list apps failed", "error", err)
+		http.Error(w, `{"error":"list failed"}`, http.StatusInternalServerError)
+		return
+	}
+	h.appsMu.Lock()
+	if h.apps == nil {
+		h.apps = make(map[string]AppInfo)
+	}
+	h.apps = make(map[string]AppInfo, len(apps))
+	resp := make([]AppInfo, 0, len(apps))
+	for _, a := range apps {
+		if a.ID == "" {
+			a.ID = AppID(a.Path)
+		}
+		h.apps[a.ID] = a
+		a.DownloadURL = "/api/apps/download/" + a.ID
+		resp = append(resp, a)
+	}
+	h.appsMu.Unlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(resp)
+}
+
+func (h *Handler) handleAppDownload(w http.ResponseWriter, r *http.Request) {
+	appID := r.PathValue("appID")
+	if appID == "" {
+		http.Error(w, `{"error":"app id required"}`, http.StatusBadRequest)
+		return
+	}
+	h.appsMu.Lock()
+	app, ok := h.apps[appID]
+	h.appsMu.Unlock()
+	if !ok || app.Path == "" {
+		http.Error(w, `{"error":"app not found"}`, http.StatusNotFound)
+		return
+	}
+	if app.IsDir {
+		w.Header().Set("Content-Type", "application/zip")
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, app.FileName))
+		if err := ZipDir(w, app.Path); err != nil {
+			h.logger.Error("zip app failed", "error", err)
+		}
+		return
+	}
+	f, err := os.Open(app.Path)
+	if err != nil {
+		http.Error(w, `{"error":"open failed"}`, http.StatusInternalServerError)
+		return
+	}
+	defer f.Close()
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, app.FileName))
+	http.ServeContent(w, r, app.FileName, time.Time{}, f)
+}
+
+func (h *Handler) handleTunnelClose(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("clientID")
+	if id == "" {
+		http.Error(w, `{"error":"client id required"}`, http.StatusBadRequest)
+		return
+	}
+	if h.hub == nil {
+		http.Error(w, `{"error":"no hub"}`, http.StatusInternalServerError)
+		return
+	}
+	if err := h.hub.CloseClient(id); err != nil {
+		http.Error(w, `{"error":"not found"}`, http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+}
+
+func (h *Handler) handleTunnelBlock(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("clientID")
+	if id == "" {
+		http.Error(w, `{"error":"client id required"}`, http.StatusBadRequest)
+		return
+	}
+	if h.hub == nil {
+		http.Error(w, `{"error":"no hub"}`, http.StatusInternalServerError)
+		return
+	}
+	if err := h.hub.BlockClient(id); err != nil {
+		http.Error(w, `{"error":"not found"}`, http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
 }
 
 // partFullFileName extracts the filename from a multipart part's
