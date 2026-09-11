@@ -2,6 +2,30 @@
 
 All notable changes to SparkX are documented in this file.
 
+## [0.3.0] - 2026-02-24
+
+### Added
+
+- **Web UI overhaul** with mobile-first layout, bottom nav, and dedicated views for Receive, Send, History, Transfer, Tunnel, and Settings.
+- **Radar-based device selection** flow for Send: file selection step → radar scan step → click device to send.
+- **Transfer view** with always-available Cancel, Done enabled on completion, live speed/progress, and file list.
+- **Text transfers** in the web UI (no `.txt` file): receive as text with copy button, sender also sees text + copy.
+- **Apps picker**: list installed apps (best-effort) and stage for transfer, plus file-picker fallback for APK/IPA/EXE/DMG/AppImage.
+- **Tunnel management**: view connected tunnel devices and block/end connections.
+- **Settings expansion**: auto-accept, PIN protection, media gallery folder, protocol/chunk selects, themes, language select, server port + discovery timeout, and firewall help modal.
+- **Server control APIs**: `/api/server-info`, `/api/server-settings`, `/api/tls-toggle`, `/api/tunnel/*`, `/api/apps`.
+
+### Changed
+
+- **Send flow** restructured to staged files list (remove individual items / clear all) and a two-step UI.
+- **History** consolidated into a single list with Send/Receive tags and Clear All.
+- **Server info** now includes port and discovery timeout; fingerprint population improved.
+
+### Fixed
+
+- Web UI now updates after protocol changes without manual URL edits.
+- Transfer text handling in web UI now displays and is copyable.
+
 ## [0.2.0] - 2026-02-18
 
 ### Added
