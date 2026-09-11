@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -23,11 +24,21 @@ type Client struct {
 func NewClient() *Client {
 	return &Client{
 		http: &http.Client{
-			Timeout: 30 * time.Minute,
+			Timeout: 0, // no global timeout; large files need unlimited time
 			Transport: &http.Transport{
 				TLSClientConfig: &tls.Config{
 					InsecureSkipVerify: true, //nolint:gosec // trust via fingerprint
 				},
+				WriteBufferSize:    512 * 1024,
+				ReadBufferSize:     512 * 1024,
+				MaxIdleConnsPerHost: 4,
+				IdleConnTimeout:     90 * time.Second,
+				DisableCompression:  true,
+				ForceAttemptHTTP2:   true,
+				DialContext: (&net.Dialer{
+					Timeout:   10 * time.Second,
+					KeepAlive: 30 * time.Second,
+				}).DialContext,
 			},
 		},
 	}
@@ -57,7 +68,8 @@ func (c *Client) GetInfo(host string, port int) (PeerInfo, error) {
 	return info, nil
 }
 
-// SendFile uploads a file to the peer's /send endpoint.
+// SendFile uploads a file to the peer's /send endpoint using streaming
+// (pipe) to avoid buffering the entire file in memory.
 func (c *Client) SendFile(host string, port int, filePath string, progress func(sent, total int64)) (TransferResponse, error) {
 	f, err := os.Open(filePath)
 	if err != nil {
@@ -70,25 +82,33 @@ func (c *Client) SendFile(host string, port int, filePath string, progress func(
 		return TransferResponse{}, fmt.Errorf("stat file: %w", err)
 	}
 
-	var body bytes.Buffer
-	writer := multipart.NewWriter(&body)
-	part, err := writer.CreateFormFile("file", filepath.Base(filePath))
-	if err != nil {
-		return TransferResponse{}, fmt.Errorf("create form file: %w", err)
-	}
+	pr, pw := io.Pipe()
+	writer := multipart.NewWriter(pw)
 
-	var reader io.Reader = f
-	if progress != nil {
-		reader = &progressReader{reader: f, total: stat.Size(), onProgress: progress}
-	}
+	// Write multipart data in a goroutine so the HTTP request streams it.
+	errCh := make(chan error, 1)
+	go func() {
+		defer pw.Close()
+		part, err := writer.CreateFormFile("file", filepath.Base(filePath))
+		if err != nil {
+			errCh <- err
+			return
+		}
 
-	if _, err := io.Copy(part, reader); err != nil {
-		return TransferResponse{}, fmt.Errorf("copy file data: %w", err)
-	}
-	_ = writer.Close()
+		var reader io.Reader = f
+		if progress != nil {
+			reader = &progressReader{reader: f, total: stat.Size(), onProgress: progress}
+		}
+
+		if _, err := io.CopyBuffer(part, reader, make([]byte, 512*1024)); err != nil {
+			errCh <- err
+			return
+		}
+		errCh <- writer.Close()
+	}()
 
 	url := fmt.Sprintf("https://%s:%d/send", host, port)
-	req, err := http.NewRequest(http.MethodPost, url, &body)
+	req, err := http.NewRequest(http.MethodPost, url, pr)
 	if err != nil {
 		return TransferResponse{}, err
 	}
@@ -99,6 +119,10 @@ func (c *Client) SendFile(host string, port int, filePath string, progress func(
 		return TransferResponse{}, fmt.Errorf("send request: %w", err)
 	}
 	defer resp.Body.Close()
+
+	if pipeErr := <-errCh; pipeErr != nil {
+		return TransferResponse{}, fmt.Errorf("multipart write: %w", pipeErr)
+	}
 
 	if resp.StatusCode != http.StatusCreated {
 		respBody, _ := io.ReadAll(resp.Body)
@@ -170,7 +194,9 @@ func (c *Client) ReceiveFile(host string, port int, transferID, saveDir string) 
 	}
 	defer out.Close()
 
-	if _, err := io.Copy(out, resp.Body); err != nil {
+	bw := io.Writer(out)
+	buf := make([]byte, 512*1024)
+	if _, err := io.CopyBuffer(bw, resp.Body, buf); err != nil {
 		return "", fmt.Errorf("save file: %w", err)
 	}
 	return destPath, nil
@@ -188,7 +214,7 @@ type progressReader struct {
 func (pr *progressReader) Read(p []byte) (int, error) {
 	n, err := pr.reader.Read(p)
 	pr.sent += int64(n)
-	if pr.onProgress != nil && time.Since(pr.lastReport) > 500*time.Millisecond {
+	if pr.onProgress != nil && time.Since(pr.lastReport) > 200*time.Millisecond {
 		pr.onProgress(pr.sent, pr.total)
 		pr.lastReport = time.Now()
 	}
