@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"log/slog"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -34,11 +36,12 @@ type PeerInfo struct {
 }
 
 type TransferRequestData struct {
-	ID       string         `json:"id"`
-	FromID   string         `json:"from_id"`
-	FromName string         `json:"from_name"`
-	Files    []TransferFile `json:"files"`
-	Text     string         `json:"text,omitempty"`
+	ID         string         `json:"id"`
+	FromID     string         `json:"from_id"`
+	FromName   string         `json:"from_name"`
+	Files      []TransferFile `json:"files"`
+	FolderName string         `json:"folder_name,omitempty"`
+	Text       string         `json:"text,omitempty"`
 }
 
 type TransferFile struct {
@@ -65,18 +68,28 @@ type TransferFileLink struct {
 	URL  string `json:"url"`
 }
 
+// TransferSettings holds per-transfer options chosen by the sender.
+type TransferSettings struct {
+	Compression bool `json:"compression"`
+	ChunkSizeMB int  `json:"chunk_size_mb"`
+	E2E         bool `json:"e2e"`
+}
+
 // ─── WebTransfer tracks a web-based transfer ────────────────────────────────
 
 type WebTransfer struct {
-	ID        string
-	FromID    string
-	FromName  string
-	ToID      string
-	Files     []TransferFile
-	FilePaths map[string]string // populated after upload
-	Text      string
-	Status    string // pending, accepted, uploading, complete, rejected
-	CreatedAt time.Time
+	ID         string
+	FromID     string
+	FromName   string
+	ToID       string
+	Files      []TransferFile
+	FolderName string
+	FilePaths  map[string]string // key = sanitized relative path, value = disk path
+	Compressed map[string]bool   // key = sanitized relative path, true if gzip-compressed on disk
+	Text       string
+	Status     string // pending, accepted, uploading, complete, rejected
+	Settings   TransferSettings
+	CreatedAt  time.Time
 }
 
 // TotalSize returns the sum of all file sizes.
@@ -167,6 +180,16 @@ type clientMessage struct {
 
 // ─── Hub ────────────────────────────────────────────────────────────────────
 
+type ServerInfoData struct {
+	DeviceName   string `json:"device_name"`
+	Version      string `json:"version"`
+	Fingerprint  string `json:"fingerprint"`
+	TLSEnabled   bool   `json:"tls_enabled"`
+	QUICEnabled  bool   `json:"quic_enabled"`
+	Port         int    `json:"port"`
+	ReceivePath  string `json:"receive_path,omitempty"` // where server saves received files
+}
+
 type Hub struct {
 	mu         sync.RWMutex
 	clients    map[string]*Client
@@ -181,6 +204,7 @@ type Hub struct {
 	serverName string
 	tunnelURL  string
 	getPeers   func() []PeerInfo
+	ServerInfo ServerInfoData
 }
 
 func NewHub(logger *slog.Logger, serverName, tunnelURL string, getPeers func() []PeerInfo) *Hub {
@@ -314,7 +338,7 @@ func (h *Hub) CreateTransfer(t *WebTransfer) {
 	if ok {
 		reqData, _ := json.Marshal(TransferRequestData{
 			ID: t.ID, FromID: t.FromID, FromName: t.FromName,
-			Files: t.Files, Text: t.Text,
+			Files: t.Files, FolderName: t.FolderName, Text: t.Text,
 		})
 		target.sendJSON(WSMessage{Type: "transfer_request", Data: reqData})
 	}
@@ -340,6 +364,14 @@ func (h *Hub) SetTransferFilePaths(id string, paths map[string]string) {
 	defer h.transferMu.Unlock()
 	if t, ok := h.transfers[id]; ok {
 		t.FilePaths = paths
+	}
+}
+
+func (h *Hub) SetTransferCompressed(id string, compressed map[string]bool) {
+	h.transferMu.Lock()
+	defer h.transferMu.Unlock()
+	if t, ok := h.transfers[id]; ok {
+		t.Compressed = compressed
 	}
 }
 
@@ -428,10 +460,23 @@ func (h *Hub) CompleteTransfer(transferID string) {
 	h.SetTransferStatus(transferID, "complete")
 
 	var links []TransferFileLink
-	for _, f := range t.Files {
+	for relPath := range t.FilePaths {
+		var size int64
+		for _, f := range t.Files {
+			metaName := sanitizeRelPath(f.Name)
+			if decoded, err := url.QueryUnescape(metaName); err == nil {
+				metaName = sanitizeRelPath(decoded)
+			}
+			if metaName == relPath {
+				size = f.Size
+				break
+			}
+		}
+		encodedPath := url.PathEscape(relPath)
+		encodedPath = strings.ReplaceAll(encodedPath, "%2F", "/")
 		links = append(links, TransferFileLink{
-			Name: f.Name, Size: f.Size,
-			URL: "/api/download/" + transferID + "/" + f.Name,
+			Name: relPath, Size: size,
+			URL:  "/api/download/" + transferID + "/" + encodedPath,
 		})
 	}
 
@@ -460,4 +505,30 @@ func randomID() string {
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
+}
+
+var adjectives = []string{
+	"Swift", "Bright", "Silent", "Cosmic", "Neon",
+	"Turbo", "Mystic", "Solar", "Cyber", "Nova",
+	"Lunar", "Pixel", "Storm", "Blaze", "Frost",
+	"Zen", "Echo", "Dash", "Pulse", "Spark",
+	"Shadow", "Crystal", "Thunder", "Velvet", "Iron",
+	"Golden", "Arctic", "Amber", "Ruby", "Jade",
+}
+
+var animals = []string{
+	"Fox", "Hawk", "Wolf", "Panda", "Tiger",
+	"Eagle", "Otter", "Lynx", "Raven", "Falcon",
+	"Bear", "Cobra", "Dolphin", "Jaguar", "Phoenix",
+	"Owl", "Shark", "Viper", "Crane", "Bison",
+	"Koala", "Mantis", "Panther", "Gecko", "Heron",
+	"Moose", "Osprey", "Badger", "Coyote", "Drake",
+}
+
+func RandomName() string {
+	ab := make([]byte, 2)
+	_, _ = rand.Read(ab)
+	adj := adjectives[int(ab[0])%len(adjectives)]
+	ani := animals[int(ab[1])%len(animals)]
+	return adj + " " + ani
 }
