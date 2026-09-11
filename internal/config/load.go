@@ -1,6 +1,7 @@
 package config
 
 import (
+	"crypto/rand"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,19 +12,44 @@ import (
 const (
 	defaultPort      = 53317
 	defaultChunkSize = 2 * 1024 * 1024
-	defaultDevice    = "sparkx"
 	defaultLogFormat = "text"
 )
+
+var defaultDeviceAdjectives = []string{
+	"Swift", "Bright", "Silent", "Cosmic", "Neon",
+	"Turbo", "Mystic", "Solar", "Cyber", "Nova",
+	"Lunar", "Pixel", "Storm", "Blaze", "Frost",
+	"Zen", "Echo", "Dash", "Pulse", "Spark",
+}
+var defaultDeviceNouns = []string{
+	"Station", "Hub", "Node", "Core", "Base",
+	"Relay", "Tower", "Grid", "Link", "Port",
+	"Vault", "Forge", "Nest", "Deck", "Dock",
+	"Gate", "Lab", "Pod", "Den", "Arc",
+}
+
+func generateDeviceName() string {
+	hostname, err := os.Hostname()
+	if err == nil && hostname != "" && hostname != "localhost" {
+		return hostname
+	}
+	b := make([]byte, 2)
+	_, _ = rand.Read(b)
+	adj := defaultDeviceAdjectives[int(b[0])%len(defaultDeviceAdjectives)]
+	noun := defaultDeviceNouns[int(b[1])%len(defaultDeviceNouns)]
+	return adj + " " + noun
+}
 
 // Load parses config values from env vars and CLI flags.
 // Flags override env-derived values.
 func Load(args []string) (Config, error) {
 	cfg := Config{
 		Port:       intFromEnv("SPARKX_PORT", defaultPort),
-		DeviceName: stringFromEnv("SPARKX_DEVICE_NAME", defaultDevice),
+		DeviceName: stringFromEnv("SPARKX_DEVICE_NAME", generateDeviceName()),
 		ChunkSize:  intFromEnv("SPARKX_CHUNK_SIZE", defaultChunkSize),
 		Debug:      boolFromEnv("SPARKX_DEBUG", false),
 		LogFormat:  stringFromEnv("SPARKX_LOG_FORMAT", defaultLogFormat),
+		ReceiveDir: stringFromEnv("SPARKX_RECEIVE_DIR", ""),
 	}
 
 	fs := flag.NewFlagSet("sparkx", flag.ContinueOnError)
@@ -32,6 +58,8 @@ func Load(args []string) (Config, error) {
 	fs.IntVar(&cfg.ChunkSize, "chunk-size", cfg.ChunkSize, "chunk size in bytes")
 	fs.BoolVar(&cfg.Debug, "debug", cfg.Debug, "enable debug output")
 	fs.StringVar(&cfg.LogFormat, "log-format", cfg.LogFormat, "log format: text|json")
+	fs.BoolVar(&cfg.NoTLS, "no-tls", cfg.NoTLS, "disable TLS for max speed on trusted LANs")
+	fs.StringVar(&cfg.ReceiveDir, "receive-dir", cfg.ReceiveDir, "directory where received files are saved (default: ~/.sparkx/web-transfers)")
 
 	if err := fs.Parse(args); err != nil {
 		return Config{}, err
