@@ -53,6 +53,7 @@ SparkX transfers files directly between devices on the same LAN — no cloud, no
 ```bash
 make build
 ./sparkx
+# or: make run
 ```
 
 On startup you'll see:
@@ -115,12 +116,11 @@ The interface is split into two distinct panels:
 4. On **Accept**, the upload begins with live progress on both sides.
 5. On **100% completion**, files are **auto-saved** to the browser's Downloads folder.
 
-### Auto-save settings
+### Receive path & auto-save
 
-In the sidebar under "Save Settings":
-
-- **Auto-save toggle** — On by default. Files download automatically when transfer completes.
-- **Save location** — Shows current save folder. On supported browsers (Chrome/Edge), click **Change** to pick a custom folder via the File System Access API.
+- **Server receive path** — Where the server saves files it receives. Set at startup with `--receive-dir` or `SPARKX_RECEIVE_DIR`; shown in web UI **Settings → Connection Info**.
+- **Browser receive path** — In the sidebar under **Receive path (this device)**: where *your* browser saves received files. On Chrome/Edge click **Change** to pick a folder; on other browsers files go to Downloads.
+- **Auto-save toggle** — On by default; files download automatically when a transfer completes.
 
 ## API Endpoints
 
@@ -143,7 +143,8 @@ In the sidebar under "Save Settings":
 | `GET` | `/ws` | WebSocket endpoint for web UI |
 | `POST` | `/api/request-transfer/{peerID}` | Request transfer (metadata only) |
 | `POST` | `/api/upload/{transferID}` | Upload file data (after acceptance) |
-| `GET` | `/api/download/{transferID}/{fileName}` | Download received file |
+| `GET` | `/api/download/{transferID}/{filePath...}` | Download received file (supports nested paths) |
+| `GET` | `/api/server-info` | Server info (device name, TLS, receive path, etc.) |
 
 ## Configuration
 
@@ -152,12 +153,14 @@ In the sidebar under "Save Settings":
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--port` | `53317` | Server port |
-| `--device-name` | `sparkx` | Device display name |
+| `--device-name` | hostname or random | Device display name |
 | `--chunk-size` | `2097152` (2MB) | Chunk size in bytes |
 | `--debug` | `false` | Enable debug logging |
 | `--log-format` | `text` | Log format: `text` or `json` |
+| `--no-tls` | `false` | Use HTTP instead of HTTPS (e.g. for trusted LAN) |
+| `--receive-dir` | `~/.sparkx/web-transfers` | Directory where received files are saved (web uploads) |
 
-**Environment variables:** `SPARKX_PORT`, `SPARKX_DEVICE_NAME`, `SPARKX_CHUNK_SIZE`, `SPARKX_DEBUG`, `SPARKX_LOG_FORMAT`
+**Environment variables:** `SPARKX_PORT`, `SPARKX_DEVICE_NAME`, `SPARKX_CHUNK_SIZE`, `SPARKX_DEBUG`, `SPARKX_LOG_FORMAT`, `SPARKX_RECEIVE_DIR`
 
 ## Performance
 
