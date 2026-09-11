@@ -52,13 +52,24 @@ func New(cfg config.Config, logger *slog.Logger, peers PeerStore) *Server {
 	s.http = &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.Port),
 		Handler:           mux,
-		ReadHeaderTimeout: 5 * time.Second,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    1 << 20,
 	}
 
 	return s
 }
 
 func (s *Server) Start() error {
+	if s.cfg.NoTLS {
+		s.logger.Warn("TLS DISABLED — running plain HTTP (use only on trusted networks)")
+		s.logger.Info("starting server (HTTP)", "addr", s.http.Addr)
+		if err := s.http.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			return err
+		}
+		return nil
+	}
+
 	cert, err := LoadOrGenerateTLS()
 	if err != nil {
 		return fmt.Errorf("load tls: %w", err)
@@ -69,7 +80,11 @@ func (s *Server) Start() error {
 
 	s.http.TLSConfig = &tls.Config{
 		Certificates: []tls.Certificate{cert},
-		MinVersion:   tls.VersionTLS12,
+		MinVersion:   tls.VersionTLS13,
+		CurvePreferences: []tls.CurveID{
+			tls.X25519,
+			tls.CurveP256,
+		},
 	}
 
 	s.logger.Info("starting server (HTTPS)", "addr", s.http.Addr)
