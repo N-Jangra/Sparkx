@@ -221,6 +221,13 @@ func NewHub(logger *slog.Logger, serverName, tunnelURL string, getPeers func() [
 	}
 }
 
+// SetReceivePath updates the server info receive path.
+func (h *Hub) SetReceivePath(path string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.ServerInfo.ReceivePath = path
+}
+
 func (h *Hub) Run() {
 	peerTicker := time.NewTicker(3 * time.Second)
 	defer peerTicker.Stop()
