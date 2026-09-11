@@ -1,0 +1,74 @@
+package discovery
+
+import (
+	"context"
+	"strings"
+
+	"github.com/grandcat/zeroconf"
+)
+
+type Browser struct{}
+
+func NewBrowser() *Browser {
+	return &Browser{}
+}
+
+func (b *Browser) Start(ctx context.Context, onPeer func(Peer)) error {
+	resolver, err := zeroconf.NewResolver(nil)
+	if err != nil {
+		return err
+	}
+
+	entries := make(chan *zeroconf.ServiceEntry)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case entry, ok := <-entries:
+				if !ok || entry == nil {
+					return
+				}
+
+				peer, ok := peerFromEntry(entry)
+				if !ok {
+					continue
+				}
+				onPeer(peer)
+			}
+		}
+	}()
+
+	return resolver.Browse(ctx, serviceType, serviceDomain, entries)
+}
+
+func peerFromEntry(entry *zeroconf.ServiceEntry) (Peer, bool) {
+	ip := ""
+	if len(entry.AddrIPv4) > 0 {
+		ip = entry.AddrIPv4[0].String()
+	} else if len(entry.AddrIPv6) > 0 {
+		ip = entry.AddrIPv6[0].String()
+	}
+	if ip == "" || entry.Port == 0 {
+		return Peer{}, false
+	}
+
+	id := entry.Instance
+	name := entry.Instance
+
+	for _, txt := range entry.Text {
+		if v, ok := strings.CutPrefix(txt, "id="); ok && v != "" {
+			id = v
+		}
+		if v, ok := strings.CutPrefix(txt, "name="); ok && v != "" {
+			name = v
+		}
+	}
+
+	return Peer{
+		ID:   id,
+		Name: name,
+		IP:   ip,
+		Port: entry.Port,
+	}, true
+}
