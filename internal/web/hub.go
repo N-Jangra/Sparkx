@@ -4,8 +4,10 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +35,7 @@ type PeerInfo struct {
 	Port   int    `json:"port"`
 	Kind   string `json:"kind"` // "sparkx" or "web"
 	Online bool   `json:"online"`
+	Tunnel bool   `json:"tunnel,omitempty"`
 }
 
 type TransferRequestData struct {
@@ -60,6 +63,11 @@ type TransferProgressData struct {
 type TransferCompleteData struct {
 	ID    string             `json:"id"`
 	Files []TransferFileLink `json:"files"`
+}
+
+type TransferTextData struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
 }
 
 type TransferFileLink struct {
@@ -107,6 +115,7 @@ type Client struct {
 	ID        string
 	Name      string
 	IP        string
+	Tunnel    bool
 	hub       *Hub
 	conn      *websocket.Conn
 	send      chan []byte
@@ -188,6 +197,7 @@ type ServerInfoData struct {
 	QUICEnabled  bool   `json:"quic_enabled"`
 	Port         int    `json:"port"`
 	ReceivePath  string `json:"receive_path,omitempty"` // where server saves received files
+	DiscoveryTimeoutSec int `json:"discovery_timeout_sec"`
 }
 
 type Hub struct {
@@ -197,6 +207,7 @@ type Hub struct {
 	unregister chan *Client
 	incoming   chan *clientMessage
 	logger     *slog.Logger
+	blocked    map[string]bool
 
 	transferMu sync.RWMutex
 	transfers  map[string]*WebTransfer
@@ -214,11 +225,36 @@ func NewHub(logger *slog.Logger, serverName, tunnelURL string, getPeers func() [
 		unregister: make(chan *Client, 16),
 		incoming:   make(chan *clientMessage, 256),
 		logger:     logger,
+		blocked:    make(map[string]bool),
 		transfers:  make(map[string]*WebTransfer),
 		serverName: serverName,
 		tunnelURL:  tunnelURL,
 		getPeers:   getPeers,
 	}
+}
+
+// ServerInfoSnapshot returns a best-effort server info payload with fallbacks.
+func (h *Hub) ServerInfoSnapshot() ServerInfoData {
+	h.mu.RLock()
+	info := h.ServerInfo
+	tunnelURL := h.tunnelURL
+	serverName := h.serverName
+	h.mu.RUnlock()
+
+	if info.DeviceName == "" {
+		info.DeviceName = serverName
+	}
+	if info.TLSEnabled == false && info.Port == 0 && tunnelURL != "" {
+		if u, err := url.Parse(tunnelURL); err == nil {
+			info.TLSEnabled = u.Scheme == "https"
+			if p := u.Port(); p != "" {
+				if v, err := strconv.Atoi(p); err == nil {
+					info.Port = v
+				}
+			}
+		}
+	}
+	return info
 }
 
 // SetReceivePath updates the server info receive path (e.g. when user picks folder in GUI).
@@ -236,6 +272,11 @@ func (h *Hub) Run() {
 		select {
 		case client := <-h.register:
 			h.mu.Lock()
+			if h.blocked[client.ID] || h.blocked[client.IP] {
+				h.mu.Unlock()
+				client.conn.Close()
+				continue
+			}
 			h.clients[client.ID] = client
 			h.mu.Unlock()
 
@@ -266,6 +307,34 @@ func (h *Hub) Run() {
 			h.broadcastPeers()
 		}
 	}
+}
+
+func (h *Hub) CloseClient(id string) error {
+	h.mu.RLock()
+	c, ok := h.clients[id]
+	h.mu.RUnlock()
+	if !ok {
+		return fmt.Errorf("not found")
+	}
+	close(c.done)
+	return nil
+}
+
+func (h *Hub) BlockClient(id string) error {
+	h.mu.RLock()
+	c, ok := h.clients[id]
+	h.mu.RUnlock()
+	if !ok {
+		return fmt.Errorf("not found")
+	}
+	h.mu.Lock()
+	h.blocked[id] = true
+	if c.IP != "" {
+		h.blocked[c.IP] = true
+	}
+	h.mu.Unlock()
+	close(c.done)
+	return nil
 }
 
 func (h *Hub) handleMessage(msg *clientMessage) {
@@ -315,7 +384,7 @@ func (h *Hub) getAllPeers() []PeerInfo {
 	for _, c := range h.clients {
 		peers = append(peers, PeerInfo{
 			ID: c.ID, Name: c.Name, IP: c.IP,
-			Port: 0, Kind: "web", Online: true,
+			Port: 0, Kind: "web", Online: true, Tunnel: c.Tunnel,
 		})
 	}
 	h.mu.RUnlock()
@@ -392,6 +461,23 @@ func (h *Hub) acceptTransfer(transferID string) {
 	}
 	t.Status = "accepted"
 	h.transferMu.Unlock()
+
+	// Text-only transfer: deliver immediately, no upload.
+	if t.Text != "" && len(t.Files) == 0 {
+		h.SetTransferStatus(transferID, "complete")
+		textData, _ := json.Marshal(TransferTextData{ID: transferID, Text: t.Text})
+		deliveredData, _ := json.Marshal(map[string]string{"id": transferID})
+
+		h.mu.RLock()
+		defer h.mu.RUnlock()
+		if c, ok := h.clients[t.ToID]; ok {
+			c.sendJSON(WSMessage{Type: "transfer_text", Data: textData})
+		}
+		if c, ok := h.clients[t.FromID]; ok {
+			c.sendJSON(WSMessage{Type: "transfer_delivered", Data: deliveredData})
+		}
+		return
+	}
 
 	// Tell the SENDER to begin uploading.
 	h.mu.RLock()
