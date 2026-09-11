@@ -5,319 +5,526 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SparkX</title>
   <link rel="stylesheet" href="/style.css">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237c3aed' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M13 2L3 14h9l-1 8 10-12h-9l1-8z'/></svg>">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffb499' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M13 2L3 14h9l-1 8 10-12h-9l1-8z'/></svg>">
 </head>
 <body>
-  <!-- Icon sprite (hidden) -->
-  <svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;">
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none;">
     <defs>
-      <symbol id="icon-bolt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></symbol>
-      <symbol id="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
-      <symbol id="icon-cog" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
-      <symbol id="icon-antenna" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 3v18M19 3v18M3 8h4M17 8h4M3 16h4M17 16h4M9 6v12M15 6v12"/></symbol>
-      <symbol id="icon-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></symbol>
-      <symbol id="icon-receive" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
-      <symbol id="icon-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></symbol>
-      <symbol id="icon-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></symbol>
-      <symbol id="icon-image" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></symbol>
-      <symbol id="icon-video" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></symbol>
-      <symbol id="icon-music" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
-      <symbol id="icon-archive" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="21 8 21 21 3 21 3 8"/><line x1="1" y1="3" x2="23" y2="3"/><line x1="10" y1="12" x2="14" y2="12"/></symbol>
-      <symbol id="icon-code" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></symbol>
-      <symbol id="icon-globe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></symbol>
-      <symbol id="icon-desktop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></symbol>
-      <symbol id="icon-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
-      <symbol id="icon-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
-      <symbol id="icon-rocket" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="M12 15l-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/></symbol>
-      <symbol id="icon-save" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></symbol>
-      <symbol id="icon-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></symbol>
-      <symbol id="icon-chat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
-      <symbol id="icon-doc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></symbol>
+      <symbol id="icon-bolt" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></symbol>
+      <symbol id="icon-receive" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
+      <symbol id="icon-send" viewBox="0 0 24 24"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></symbol>
+      <symbol id="icon-cog" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+      <symbol id="icon-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></symbol>
+      <symbol id="icon-folder" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></symbol>
+      <symbol id="icon-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></symbol>
+      <symbol id="icon-video" viewBox="0 0 24 24"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></symbol>
+      <symbol id="icon-archive" viewBox="0 0 24 24"><polyline points="21 8 21 21 3 21 3 8"/><line x1="1" y1="3" x2="23" y2="3"/><line x1="10" y1="12" x2="14" y2="12"/></symbol>
+      <symbol id="icon-chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+      <symbol id="icon-desktop" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></symbol>
+      <symbol id="icon-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></symbol>
+      <symbol id="icon-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
+      <symbol id="icon-trash" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></symbol>
+      <symbol id="icon-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+      <symbol id="icon-code" viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></symbol>
+      <symbol id="icon-doc" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></symbol>
+      <symbol id="icon-history" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></symbol>
     </defs>
   </svg>
-  <div id="app">
-    <!-- Header -->
-    <header class="header">
-      <div class="header-left">
-        <div class="logo"><svg class="icon icon-logo" aria-hidden="true"><use href="#icon-bolt"></use></svg> <span>SparkX</span></div>
+
+  <div id="app" class="app-layout">
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <svg class="icon" aria-hidden="true"><use href="#icon-bolt"></use></svg> SparkX
       </div>
-      <div class="header-center">
-        <div class="tunnel-url" id="tunnelUrl" title="Click to copy">
-          <span class="tunnel-label">Tunnel</span>
-          <span class="tunnel-link" id="tunnelLink">connecting...</span>
-          <button class="copy-btn" id="copyBtn" title="Copy URL"><svg class="icon" aria-hidden="true"><use href="#icon-copy"></use></svg></button>
-        </div>
-      </div>
-      <div class="header-right">
-        <div class="connection-status" id="connStatus">
+      <ul class="nav-menu">
+        <li class="nav-item active" data-tab="receive">
+          <svg class="icon" aria-hidden="true"><use href="#icon-receive"></use></svg> <span data-i18n="receive">Receive</span>
+        </li>
+        <li class="nav-item" data-tab="send">
+          <svg class="icon" aria-hidden="true"><use href="#icon-send"></use></svg> <span data-i18n="send">Send</span>
+        </li>
+        <li class="nav-item" data-tab="tunnel">
+          <svg class="icon" aria-hidden="true"><use href="#icon-globe"></use></svg> <span data-i18n="tunnel">Tunnel</span>
+        </li>
+        <li class="nav-item" data-tab="settings">
+          <svg class="icon" aria-hidden="true"><use href="#icon-cog"></use></svg> <span data-i18n="settings">Settings</span>
+        </li>
+      </ul>
+
+      <div class="sidebar-footer">
+        <div class="conn-status" id="connStatus">
           <span class="status-dot disconnected"></span>
           <span class="status-text">Disconnected</span>
         </div>
-        <div class="device-name-wrap">
-          <input type="text" id="deviceName" class="device-name-input" placeholder="Your name..." value="">
-        </div>
-        <button class="settings-btn" id="settingsBtn" title="Settings"><svg class="icon" aria-hidden="true"><use href="#icon-cog"></use></svg></button>
       </div>
-    </header>
+    </aside>
 
-    <!-- Mobile tab bar -->
-    <nav class="mobile-tabs" id="mobileTabs">
-      <button class="tab-btn active" data-tab="peers"><svg class="icon" aria-hidden="true"><use href="#icon-antenna"></use></svg> Peers</button>
-      <button class="tab-btn" data-tab="send"><svg class="icon" aria-hidden="true"><use href="#icon-send"></use></svg> Send</button>
-      <button class="tab-btn" data-tab="receive"><svg class="icon" aria-hidden="true"><use href="#icon-receive"></use></svg> Receive</button>
-    </nav>
-
-    <main class="main">
-      <!-- Sidebar: Peers + Settings -->
-      <aside class="sidebar" id="sidebarPanel">
-        <div class="sidebar-section">
-          <h3 class="section-title">
-            <span class="icon-wrap"><svg class="icon" aria-hidden="true"><use href="#icon-antenna"></use></svg></span> Devices
-            <span class="badge" id="peerCount">0</span>
-            <button type="button" class="btn-refresh-peers" id="refreshPeersBtn" title="Refresh peer list"><svg class="icon" aria-hidden="true"><use href="#icon-refresh"></use></svg></button>
-          </h3>
-          <div id="peerList" class="peer-list">
-            <div class="empty-state">Scanning network...</div>
-          </div>
+    <main class="main-content">
+      <div id="view-receive" class="view active">
+        <div class="top-actions">
+          <button class="icon-btn" id="historyBtn" title="History">
+            <svg class="icon" aria-hidden="true"><use href="#icon-history"></use></svg>
+          </button>
         </div>
-        <div class="sidebar-section">
-          <h3 class="section-title">
-            <span class="icon-wrap"><svg class="icon" aria-hidden="true"><use href="#icon-globe"></use></svg></span> Browsers
-            <span class="badge" id="webCount">0</span>
-          </h3>
-          <div id="webClientList" class="peer-list">
-            <div class="empty-state">No browsers connected</div>
+        <div class="receive-hero">
+          <div class="profile-avatar">
+            <svg class="icon" style="font-size: 3rem" aria-hidden="true"><use href="#icon-receive"></use></svg>
+          </div>
+          <div class="profile-name-wrap" title="Click to edit name">
+            <input type="text" id="deviceName" class="profile-name" placeholder="Your name..." value="">
+          </div>
+          <div class="profile-id" id="networkInfoAlias" data-i18n="ready_tag">#ready</div>
+
+          <div class="quick-save-bar">
+            <span class="quick-save-label" data-i18n="quick_save">Quick Save</span>
+            <div class="toggle-pill">
+              <button id="qsOff" data-i18n="off">Off</button>
+              <button id="qsOn" class="active" data-i18n="on">On</button>
+            </div>
+            <div id="saveDirDisplay" style="font-size: 0.75rem; color: var(--text-muted); margin-top: 4px;">Browser Default (Downloads)</div>
           </div>
         </div>
 
-        <div class="sidebar-section save-settings">
-          <h3 class="section-title"><span class="icon-wrap"><svg class="icon" aria-hidden="true"><use href="#icon-save"></use></svg></span> Receive path (this device)</h3>
-          <p class="save-settings-desc">Where to save files you receive in this browser.</p>
+        <div class="history-inline">
+          <div class="section-header">
+            <span data-i18n="history">History</span>
+            <button class="btn-action" id="clearRecvBtn" style="padding: 4px 10px; font-size: 0.75rem;" data-i18n="clear">Clear</button>
+          </div>
+          <div id="recvList" class="history-list">
+            <div class="empty-state" data-i18n="no_incoming">No incoming transfers</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="view-send" class="view">
+        <div class="send-step" id="sendStepFiles">
+          <div class="section-header" data-i18n="select_files">1. Select files to send</div>
+
+          <div class="send-options">
+            <button class="send-opt" id="optFiles">
+              <svg class="icon send-opt-icon" aria-hidden="true"><use href="#icon-file"></use></svg>
+              <span class="send-opt-label" data-i18n="files">Files</span>
+            </button>
+            <button class="send-opt" id="optMedia">
+              <svg class="icon send-opt-icon" aria-hidden="true"><use href="#icon-image"></use></svg>
+              <span class="send-opt-label" data-i18n="media">Media</span>
+            </button>
+            <button class="send-opt" id="optPaste">
+              <svg class="icon send-opt-icon" aria-hidden="true"><use href="#icon-doc"></use></svg>
+              <span class="send-opt-label" data-i18n="paste">Paste</span>
+            </button>
+            <button class="send-opt" id="optText">
+              <svg class="icon send-opt-icon" aria-hidden="true"><use href="#icon-chat"></use></svg>
+              <span class="send-opt-label" data-i18n="text">Text</span>
+            </button>
+            <button class="send-opt" id="optFolder">
+              <svg class="icon send-opt-icon" aria-hidden="true"><use href="#icon-folder"></use></svg>
+              <span class="send-opt-label" data-i18n="folder">Folder</span>
+            </button>
+            <button class="send-opt" id="optApps">
+              <svg class="icon send-opt-icon" aria-hidden="true"><use href="#icon-archive"></use></svg>
+              <span class="send-opt-label" data-i18n="apps">Apps</span>
+            </button>
+          </div>
+
+          <input type="file" id="fileInput" multiple class="hidden">
+          <input type="file" id="mediaInput" multiple class="hidden" accept="image/*,video/*">
+          <input type="file" id="appsInput" multiple class="hidden" accept=".apk,.ipa,.exe,.dmg,.appimage">
+          <input type="file" id="folderInput" webkitdirectory class="hidden">
+
+          <div id="textComposeModal">
+            <textarea id="textInput" class="text-input" placeholder="Type your message..." rows="4"></textarea>
+            <div style="display: flex; justify-content: flex-end; gap: 8px;">
+              <button class="btn-action" id="textCancel" data-i18n="cancel">Cancel</button>
+              <button class="btn-action primary" id="textStage" data-i18n="ready_send">Ready to Send</button>
+            </div>
+          </div>
+
+          <div id="appsModal" class="apps-modal hidden">
+            <div class="apps-header">
+              <span class="apps-title" data-i18n="apps">Apps</span>
+              <button class="btn-action" id="appsCancel" data-i18n="cancel">Cancel</button>
+            </div>
+            <div class="apps-list" id="appsList">
+              <div class="empty-state" data-i18n="loading">Loading…</div>
+            </div>
+            <div class="apps-actions">
+              <button class="btn-action" id="appsPickBtn" data-i18n="pick_file">Pick APK</button>
+              <button class="btn-action primary" id="appsStageBtn" data-i18n="ready_send">Ready to Send</button>
+            </div>
+          </div>
+
+          <div id="stagedArea" class="staged-area">
+            <div class="staged-header">
+              <span class="staged-title" id="stagedTitle">Selected files</span>
+              <button class="staged-clear" id="clearStagedBtn" data-i18n="clear_selection">Clear selection</button>
+            </div>
+            <div class="staged-list" id="stagedList"></div>
+          </div>
+
+          <div class="send-actions">
+            <button class="btn-action primary" id="sendNextBtn" data-i18n="next">Next</button>
+          </div>
+        </div>
+
+        <div class="send-step hidden" id="sendStepRadar">
+          <div class="section-header">
+            <span data-i18n="select_destination">2. Select destination</span>
+            <div style="display:flex; gap:8px;">
+              <button class="btn-action" id="refreshPeersBtn" style="padding: 4px 10px; font-size: 0.75rem;" data-i18n="refresh">Refresh</button>
+              <button class="btn-action" id="sendBackBtn" style="padding: 4px 10px; font-size: 0.75rem;" data-i18n="back">Back</button>
+            </div>
+          </div>
+
+          <div class="radar-wrap">
+            <div class="radar-scan"></div>
+            <div class="radar-grid"></div>
+            <div class="radar-field" id="radarField">
+              <div class="radar-center"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="history-inline">
+        <div class="history-inline">
+          <div class="section-header" style="margin-top: 40px;">
+            <span data-i18n="outgoing_history">Outgoing History</span>
+            <button class="btn-action" id="clearSendBtn" style="padding: 4px 10px; font-size: 0.75rem;" data-i18n="clear">Clear</button>
+          </div>
+          <div id="sendList" class="history-list">
+            <div class="empty-state" data-i18n="no_outgoing">No outgoing transfers</div>
+          </div>
+        </div>
+      </div>
+      </div>
+
+      <div id="view-history" class="view">
+        <div class="section-header">
+          <span data-i18n="history">History</span>
+          <div style="display:flex; gap:8px;">
+            <button class="btn-action" id="historyClearAll" style="padding: 4px 10px; font-size: 0.75rem;" data-i18n="clear_all">Clear All</button>
+          </div>
+        </div>
+        <div id="historyList" class="history-list">
+          <div class="empty-state" data-i18n="no_history">No history yet</div>
+        </div>
+      </div>
+
+      <div id="view-tunnel" class="view">
+        <div class="section-header">
+          <span data-i18n="tunnel_devices">Tunnel Devices</span>
+          <button class="btn-action" id="tunnelRefreshBtn" style="padding:4px 10px; font-size:0.75rem;" data-i18n="refresh">Refresh</button>
+        </div>
+        <div class="tunnel-card">
+          <div class="tunnel-label" data-i18n="tunnel">Tunnel</div>
+          <div class="tunnel-link" id="tunnelLink">connecting...</div>
+          <button class="btn-action" id="tunnelCopyBtn" data-i18n="copy">Copy</button>
+        </div>
+        <div id="tunnelList" class="history-list">
+          <div class="empty-state" data-i18n="no_tunnel">No tunnel devices</div>
+        </div>
+      </div>
+
+      <div id="view-transfer" class="view">
+        <div class="section-header">
+          <span id="transferTitle">Transfer</span>
+          <span class="transfer-status" id="transferStatus">pending</span>
+        </div>
+        <div class="transfer-card">
+          <div class="transfer-meta" id="transferMeta">Preparing...</div>
+          <div class="progress-bar" id="transferProgressBar">
+            <div class="progress-fill" id="transferProgressFill" style="width:0%"></div>
+          </div>
+          <div class="transfer-detail" id="transferDetail"></div>
+          <div class="transfer-files" id="transferFiles"></div>
+        </div>
+        <div class="transfer-actions">
+          <button class="btn-action" id="transferCancelBtn" data-i18n="cancel">Cancel</button>
+          <button class="btn-action primary" id="transferPrimaryBtn" disabled data-i18n="done">Done</button>
+        </div>
+      </div>
+
+      <div id="view-settings" class="view">
+        <div class="section-header" style="font-size: 1.5rem; margin-bottom: 30px;" data-i18n="settings">Settings</div>
+
+        <div class="settings-group">
+          <div class="settings-title" data-i18n="server_info">Server Info</div>
+          <div class="info-block">
+            <div class="info-line"><span data-i18n="name">Name</span><span id="infoServer">—</span></div>
+            <div class="info-line"><span data-i18n="protocol">Protocol</span><span id="infoProtocol">—</span></div>
+            <div class="info-line"><span data-i18n="network">Network</span><span id="infoNetwork">—</span></div>
+            <div class="info-line"><span data-i18n="version">Version</span><span id="infoVersion">—</span></div>
+            <div class="info-line"><span data-i18n="fingerprint">Fingerprint</span><span id="infoFingerprint">—</span></div>
+          </div>
           <div class="setting-row">
-            <label class="toggle-label" for="autoSaveToggle">
-              <span>Auto-save on receive</span>
-              <input type="checkbox" id="autoSaveToggle" class="toggle-input" checked>
+            <div class="setting-info">
+              <span class="setting-label" data-i18n="firewall_help">Firewall / Port Access</span>
+              <span class="setting-desc" data-i18n="firewall_desc">If other devices can’t connect, open the port in your OS firewall.</span>
+            </div>
+            <button class="btn-action" id="firewallHelpBtn" data-i18n="open">Open</button>
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <div class="settings-title" data-i18n="receive">Receive</div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-label" data-i18n="auto_save">Auto-save on receive</span>
+              <span class="setting-desc" data-i18n="auto_save_desc">Automatically download incoming files</span>
+            </div>
+            <label class="toggle-label">
+              <input type="checkbox" id="setToggleAutoSave" class="toggle-input" checked>
               <span class="toggle-slider"></span>
             </label>
           </div>
-          <div class="setting-row save-dir-row">
-            <div class="save-dir-info">
-              <span class="save-dir-icon"><svg class="icon" aria-hidden="true"><use href="#icon-folder"></use></svg></span>
-              <span class="save-dir-label" id="saveDirLabel" title="Chosen folder or browser default">—</span>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-label" data-i18n="save_dir">Save Directory</span>
+              <span class="setting-desc" id="setSaveDirLabel">Browser Default</span>
             </div>
-            <button type="button" class="btn-change-dir" id="changeDirBtn" title="Choose folder to save received files">Change</button>
+            <button class="btn-action" id="setChangeDirBtn" data-i18n="change">Change</button>
           </div>
-          <p class="save-dir-hint" id="saveDirHint" style="display:none"></p>
         </div>
-      </aside>
 
-      <!-- Content: Two panels -->
-      <section class="content">
-        <div class="panels">
+        <div class="settings-group">
+          <div class="settings-title" data-i18n="transfer_controls">Transfer Controls</div>
 
-          <!-- ─── SEND Panel ─── -->
-          <div class="panel panel-send" id="sendPanel">
-            <div class="panel-header">
-              <div class="panel-title">
-                <span class="panel-icon send-icon"><svg class="icon" aria-hidden="true"><use href="#icon-send"></use></svg></span>
-                <h2>Send</h2>
-              </div>
-              <button class="btn-clear" id="clearSendBtn" title="Clear send history">Clear</button>
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-label" data-i18n="auto_accept">Auto-accept transfers</span>
+              <span class="setting-desc" data-i18n="auto_accept_desc">Automatically accept incoming requests</span>
             </div>
-            <div class="panel-body">
-              <div class="drop-zone" id="dropZone">
-                <div class="drop-zone-inner">
-                  <div class="drop-icon"><svg class="icon" aria-hidden="true"><use href="#icon-folder"></use></svg></div>
-                  <p>Drop anything here</p>
-                  <p class="drop-hint" id="dropHint">Select a device first</p>
-                </div>
-              </div>
-
-              <div class="send-options">
-                <button class="send-opt" id="optFiles" title="Any file type">
-                  <span class="send-opt-icon"><svg class="icon" aria-hidden="true"><use href="#icon-file"></use></svg></span><span class="send-opt-label">Files</span>
-                </button>
-                <button class="send-opt" id="optImages" title="Images only">
-                  <span class="send-opt-icon"><svg class="icon" aria-hidden="true"><use href="#icon-image"></use></svg></span><span class="send-opt-label">Images</span>
-                </button>
-                <button class="send-opt" id="optVideos" title="Videos only">
-                  <span class="send-opt-icon"><svg class="icon" aria-hidden="true"><use href="#icon-video"></use></svg></span><span class="send-opt-label">Videos</span>
-                </button>
-                <button class="send-opt" id="optFolder" title="Entire folder">
-                  <span class="send-opt-icon"><svg class="icon" aria-hidden="true"><use href="#icon-folder"></use></svg></span><span class="send-opt-label">Folder</span>
-                </button>
-                <button class="send-opt" id="optZips" title="Archives">
-                  <span class="send-opt-icon"><svg class="icon" aria-hidden="true"><use href="#icon-archive"></use></svg></span><span class="send-opt-label">Zips</span>
-                </button>
-                <button class="send-opt" id="optText" title="Send text message">
-                  <span class="send-opt-icon"><svg class="icon" aria-hidden="true"><use href="#icon-chat"></use></svg></span><span class="send-opt-label">Text</span>
-                </button>
-              </div>
-
-              <div class="text-compose" id="textCompose" style="display:none">
-                <textarea id="textInput" class="text-input" placeholder="Type your message..." rows="3"></textarea>
-                <div class="text-actions">
-                  <button class="btn btn-reject btn-sm" id="textCancel">Cancel</button>
-                  <button class="btn btn-accept btn-sm" id="textSend">Send Text</button>
-                </div>
-              </div>
-
-              <input type="file" id="fileInput" multiple hidden>
-              <input type="file" id="imgInput" multiple hidden accept="image/*">
-              <input type="file" id="vidInput" multiple hidden accept="video/*">
-              <input type="file" id="zipInput" multiple hidden accept=".zip,.tar,.gz,.rar,.7z,.tar.gz,.tar.bz2,.tgz">
-              <input type="file" id="folderInput" webkitdirectory hidden>
-
-              <div class="transfer-section">
-                <h4 class="sub-title">Outgoing</h4>
-                <div id="sendList" class="transfer-list">
-                  <div class="empty-state small">No outgoing transfers</div>
-                </div>
-              </div>
-            </div>
+            <label class="toggle-label">
+              <input type="checkbox" id="setToggleAutoAccept" class="toggle-input">
+              <span class="toggle-slider"></span>
+            </label>
           </div>
 
-          <!-- ─── RECEIVE Panel ─── -->
-          <div class="panel panel-receive" id="recvPanel">
-            <div class="panel-header">
-              <div class="panel-title">
-                <span class="panel-icon recv-icon"><svg class="icon" aria-hidden="true"><use href="#icon-receive"></use></svg></span>
-                <h2>Receive</h2>
-              </div>
-              <button class="btn-clear" id="clearRecvBtn" title="Clear receive history">Clear</button>
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-label" data-i18n="pin_protect">PIN protected transfers</span>
+              <span class="setting-desc" data-i18n="pin_protect_desc">Require a PIN before accepting</span>
             </div>
-            <div class="panel-body">
-              <div class="transfer-section">
-                <h4 class="sub-title">Incoming</h4>
-                <div id="recvList" class="transfer-list">
-                  <div class="empty-state small">No incoming transfers</div>
-                </div>
-              </div>
-              <div class="divider"></div>
-              <div class="transfer-section">
-                <h4 class="sub-title">Received Files</h4>
-                <div id="receivedList" class="received-list">
-                  <div class="empty-state small">No files received yet</div>
-                </div>
-              </div>
-            </div>
+            <label class="toggle-label">
+              <input type="checkbox" id="setTogglePin" class="toggle-input">
+              <span class="toggle-slider"></span>
+            </label>
           </div>
 
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-label" data-i18n="pin_code">PIN code</span>
+              <span class="setting-desc" data-i18n="pin_code_desc">Used to accept transfers</span>
+            </div>
+            <input type="password" id="setPinInput" class="select-input" placeholder="1234" maxlength="8">
+          </div>
         </div>
-      </section>
+
+        <div class="settings-group">
+          <div class="settings-title" data-i18n="media_gallery">Media Gallery</div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-label" data-i18n="save_media">Save media to gallery</span>
+              <span class="setting-desc" data-i18n="save_media_desc">Images and videos use a separate folder</span>
+            </div>
+            <label class="toggle-label">
+              <input type="checkbox" id="setToggleMediaSave" class="toggle-input">
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-label" data-i18n="gallery_folder">Gallery folder</span>
+              <span class="setting-desc" id="setMediaDirLabel">Browser Default</span>
+            </div>
+            <button class="btn-action" id="setMediaDirBtn" data-i18n="change">Change</button>
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <div class="settings-title" data-i18n="network_transfer">Network & Transfer</div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-label" data-i18n="protocol">Protocol</span>
+              <span class="setting-desc" data-i18n="protocol_desc">Encryption layer for file transfer</span>
+            </div>
+            <select id="setProtocolSelect" class="select-input">
+              <option value="https">HTTPS</option>
+              <option value="http">HTTP</option>
+            </select>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-label" data-i18n="chunk_size">Chunk Size</span>
+              <span class="setting-desc" data-i18n="chunk_desc">Larger sizes are better for big files</span>
+            </div>
+            <select id="setChunkSelect" class="select-input">
+              <option value="1">1 MB</option>
+              <option value="2">2 MB</option>
+              <option value="4">4 MB</option>
+              <option value="8">8 MB</option>
+            </select>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-label" data-i18n="compress">Compress transfers</span>
+              <span class="setting-desc" data-i18n="compress_desc">Gzip compression for text/code</span>
+            </div>
+            <label class="toggle-label">
+              <input type="checkbox" id="setToggleComp" class="toggle-input">
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-label" data-i18n="e2e">AES-256-GCM Encryption</span>
+              <span class="setting-desc" data-i18n="e2e_desc">Extra E2E encryption layer</span>
+            </div>
+            <label class="toggle-label">
+              <input type="checkbox" id="setToggleE2E" class="toggle-input">
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <div class="settings-title" data-i18n="appearance">Appearance</div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-label" data-i18n="theme">Theme</span>
+              <span class="setting-desc" data-i18n="theme_desc">Choose a color style</span>
+            </div>
+            <select id="themeSelect" class="select-input">
+              <option value="default">Default</option>
+              <option value="oled">OLED</option>
+              <option value="slate">Slate</option>
+              <option value="mint">Mint</option>
+              <option value="sunset">Sunset</option>
+              <option value="midnight">Midnight</option>
+              <option value="rose">Rose</option>
+              <option value="ocean">Ocean</option>
+              <option value="amber">Amber</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <div class="settings-title" data-i18n="language">Language</div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-label" data-i18n="language_label">App Language</span>
+              <span class="setting-desc" data-i18n="language_desc">Changes UI labels</span>
+            </div>
+            <select id="languageSelect" class="select-input">
+              <option value="en">English</option>
+              <option value="es">Español</option>
+              <option value="hi">हिन्दी</option>
+              <option value="fr">Français</option>
+              <option value="de">Deutsch</option>
+              <option value="ar">العربية</option>
+              <option value="it">Italiano</option>
+              <option value="pt">Português</option>
+              <option value="ja">日本語</option>
+              <option value="zh">中文</option>
+              <option value="ru">Русский</option>
+              <option value="id">Bahasa Indonesia</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <div class="settings-title" data-i18n="server_settings">Server Settings</div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-label" data-i18n="server_port">Port</span>
+              <span class="setting-desc" data-i18n="server_port_desc">Change the port (requires restart)</span>
+            </div>
+            <input type="number" id="serverPortInput" class="select-input" min="1" max="65535" placeholder="53317">
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-label" data-i18n="discovery_timeout">Discovery timeout</span>
+              <span class="setting-desc" data-i18n="discovery_timeout_desc">How long to keep devices visible</span>
+            </div>
+            <select id="discoveryTimeoutSelect" class="select-input">
+              <option value="10">10s</option>
+              <option value="30">30s</option>
+              <option value="60">60s</option>
+              <option value="120">120s</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-label" data-i18n="apply_restart">Apply</span>
+              <span class="setting-desc" data-i18n="apply_restart_desc">Applies and restarts server</span>
+            </div>
+            <button class="btn-action" id="applyServerSettingsBtn" data-i18n="apply">Apply</button>
+          </div>
+        </div>
+      </div>
     </main>
-
-    <!-- Transfer request modal -->
-    <div class="modal-overlay" id="modalOverlay" style="display:none">
-      <div class="modal">
-        <div class="modal-header">
-          <h3><svg class="icon" aria-hidden="true"><use href="#icon-receive"></use></svg> Incoming Transfer</h3>
-        </div>
-        <div class="modal-body" id="modalBody"></div>
-        <div class="modal-actions">
-          <button class="btn btn-reject" id="btnReject">Reject</button>
-          <button class="btn btn-accept" id="btnAccept">Accept</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Settings modal -->
-    <div class="modal-overlay" id="settingsOverlay" style="display:none">
-      <div class="modal settings-modal">
-        <div class="modal-header">
-          <h3><svg class="icon" aria-hidden="true"><use href="#icon-cog"></use></svg> Settings</h3>
-          <button class="modal-close" id="settingsClose">&times;</button>
-        </div>
-        <div class="modal-body settings-body">
-
-          <!-- Protocol -->
-          <div class="settings-group">
-            <h4 class="settings-group-title">Transfer Protocol</h4>
-            <div class="protocol-grid">
-              <label class="proto-card">
-                <input type="radio" name="protocol" value="https" class="proto-radio" checked>
-                <div class="proto-inner">
-                  <span class="proto-icon"><svg class="icon" aria-hidden="true"><use href="#icon-lock"></use></svg></span>
-                  <span class="proto-name">HTTPS</span>
-                  <span class="proto-desc">TLS 1.3 encrypted</span>
-                </div>
-                <span class="proto-badge default">Default</span>
-              </label>
-              <label class="proto-card">
-                <input type="radio" name="protocol" value="http" class="proto-radio">
-                <div class="proto-inner">
-                  <span class="proto-icon"><svg class="icon" aria-hidden="true"><use href="#icon-bolt"></use></svg></span>
-                  <span class="proto-name">HTTP</span>
-                  <span class="proto-desc">No TLS &middot; Max speed</span>
-                </div>
-                <span class="proto-badge fast">Fastest</span>
-              </label>
-              <label class="proto-card">
-                <input type="radio" name="protocol" value="quic" class="proto-radio">
-                <div class="proto-inner">
-                  <span class="proto-icon"><svg class="icon" aria-hidden="true"><use href="#icon-rocket"></use></svg></span>
-                  <span class="proto-name">QUIC</span>
-                  <span class="proto-desc">UDP-based &middot; Low latency</span>
-                </div>
-                <span class="proto-badge experimental">Experimental</span>
-              </label>
-            </div>
-          </div>
-
-          <!-- Compression -->
-          <div class="settings-group">
-            <h4 class="settings-group-title">Compression</h4>
-            <label class="toggle-label" for="compressionToggle">
-              <span>Compress transfers (gzip)</span>
-              <input type="checkbox" id="compressionToggle" class="toggle-input">
-              <span class="toggle-slider"></span>
-            </label>
-            <p class="settings-hint">Compresses text &amp; code files. Skipped for media &amp; archives.</p>
-          </div>
-
-          <!-- Chunk Size -->
-          <div class="settings-group">
-            <h4 class="settings-group-title">Chunk Size</h4>
-            <div class="chunk-options">
-              <label class="chunk-opt"><input type="radio" name="chunkSize" value="1"> 1 MB</label>
-              <label class="chunk-opt"><input type="radio" name="chunkSize" value="2" checked> 2 MB</label>
-              <label class="chunk-opt"><input type="radio" name="chunkSize" value="4"> 4 MB</label>
-              <label class="chunk-opt"><input type="radio" name="chunkSize" value="8"> 8 MB</label>
-            </div>
-            <p class="settings-hint">Larger chunks = fewer round-trips, better for big files.</p>
-          </div>
-
-          <!-- E2E Encryption -->
-          <div class="settings-group">
-            <h4 class="settings-group-title">End-to-End Encryption</h4>
-            <label class="toggle-label" for="e2eToggle">
-              <span>AES-256-GCM encryption</span>
-              <input type="checkbox" id="e2eToggle" class="toggle-input">
-              <span class="toggle-slider"></span>
-            </label>
-            <p class="settings-hint">Extra encryption layer on top of TLS. Slight speed impact.</p>
-          </div>
-
-          <!-- Connection Info -->
-          <div class="settings-group">
-            <h4 class="settings-group-title">Connection Info</h4>
-            <div class="info-grid">
-              <div class="info-row"><span class="info-label">Server</span><span class="info-value" id="infoServer">—</span></div>
-              <div class="info-row"><span class="info-label">Protocol</span><span class="info-value" id="infoProtocol">—</span></div>
-              <div class="info-row"><span class="info-label">Fingerprint</span><span class="info-value mono" id="infoFingerprint">—</span></div>
-              <div class="info-row"><span class="info-label">Version</span><span class="info-value" id="infoVersion">—</span></div>
-              <div class="info-row"><span class="info-label">Network</span><span class="info-value" id="infoNetwork">—</span></div>
-              <div class="info-row"><span class="info-label">Server receive path</span><span class="info-value mono info-receive-path" id="infoReceivePath" title="Where this server saves received files">—</span></div>
-            </div>
-          </div>
-
-        </div>
-      </div>
-    </div>
-
-    <!-- Toast container -->
-    <div id="toasts" class="toast-container"></div>
   </div>
+
+  <nav class="bottom-nav" id="bottomNav">
+    <button class="bottom-nav-btn active" data-tab="receive">
+      <svg class="icon" aria-hidden="true"><use href="#icon-receive"></use></svg>
+      <span data-i18n="receive">Receive</span>
+    </button>
+    <button class="bottom-nav-btn" data-tab="send">
+      <svg class="icon" aria-hidden="true"><use href="#icon-send"></use></svg>
+      <span data-i18n="send">Send</span>
+    </button>
+    <button class="bottom-nav-btn" data-tab="tunnel">
+      <svg class="icon" aria-hidden="true"><use href="#icon-globe"></use></svg>
+      <span data-i18n="tunnel">Tunnel</span>
+    </button>
+    <button class="bottom-nav-btn" data-tab="settings">
+      <svg class="icon" aria-hidden="true"><use href="#icon-cog"></use></svg>
+      <span data-i18n="settings">Settings</span>
+    </button>
+  </nav>
+
+  <div class="modal-overlay hidden" id="modalOverlay">
+    <div class="modal">
+      <div class="modal-icon"><svg class="icon" aria-hidden="true"><use href="#icon-receive"></use></svg></div>
+      <div class="modal-title">Incoming Transfer</div>
+      <div class="modal-desc" id="modalSender">from Unknown</div>
+
+      <div class="modal-details" id="modalBody"></div>
+      <div class="modal-details" id="pinBlock" style="display:none">
+        <div class="modal-row"><span data-i18n="pin_code">PIN code</span><span></span></div>
+        <input type="password" id="pinInput" class="select-input" placeholder="1234" maxlength="8">
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn-reject" id="btnReject">Decline</button>
+        <button class="btn-accept" id="btnAccept">Accept</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay hidden" id="firewallOverlay">
+    <div class="modal settings-modal">
+      <div class="modal-header">
+        <h3 data-i18n="firewall_help">Firewall / Port Access</h3>
+        <button class="modal-close" id="firewallCloseBtn">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="settings-hint" id="firewallIntro"></p>
+        <div class="info-block" id="firewallSteps"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toasts" class="toast-container"></div>
 
   <script src="/app.js"></script>
 </body>
