@@ -32,7 +32,7 @@ SparkX transfers files directly between devices on the same LAN — no cloud, no
 | **SparkX Tunnel** | Any device on your network can connect via a URL — no install needed |
 | **Two-phase transfer** | Receiver sees file details and accepts/rejects before upload begins |
 | **Live progress** | Real-time progress bar, percentage, speed, and size on both sender and receiver |
-| **Auto-save** | Files auto-download on completion; optional custom save folder via File System Access API |
+| **Auto-save** | Files auto-download on completion; optional custom save folder (browser: File System Access API; desktop: native folder picker) |
 | **TLS by default** | Self-signed ECDSA certificates, trust-on-first-use |
 | **File & text transfer** | Send files or clipboard text to any discovered peer |
 | **Chunked parallel transfer** | Splits large files into chunks, sends via 8 goroutines |
@@ -157,7 +157,7 @@ The interface is split into two distinct panels:
 | `--chunk-size` | `2097152` (2MB) | Chunk size in bytes |
 | `--debug` | `false` | Enable debug logging |
 | `--log-format` | `text` | Log format: `text` or `json` |
-| `--no-tls` | `false` | Use HTTP instead of HTTPS (e.g. for trusted LAN) |
+| `--no-tls` | `false` | Use HTTP instead of HTTPS (e.g. for GUI or trusted LAN) |
 | `--receive-dir` | `~/.sparkx/web-transfers` | Directory where received files are saved (web uploads) |
 
 **Environment variables:** `SPARKX_PORT`, `SPARKX_DEVICE_NAME`, `SPARKX_CHUNK_SIZE`, `SPARKX_DEBUG`, `SPARKX_LOG_FORMAT`, `SPARKX_RECEIVE_DIR`
