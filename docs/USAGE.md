@@ -448,7 +448,7 @@ The WebSocket connection was lost. The UI will automatically reconnect. If it pe
 ### Files are not saving
 
 - **CLI transfers:** stored in `~/.sparkx/transfers/`.
-- **Web transfers:** stored in the server receive path (default `~/.sparkx/web-transfers/`, or `--receive-dir` / GUI "Choose folder").
+- **Web transfers:** stored in the server receive path (default `~/.sparkx/web-transfers/`, or `--receive-dir`).
 - Ensure the directory is writable and has enough space.
 
 ### Port already in use
@@ -489,7 +489,6 @@ For detailed logs to diagnose issues:
 | Send file (CLI) | `./sparkx send file.zip host:port` |
 | Send text (CLI) | `./sparkx send --text "hello" host:port` |
 | Receive mode (CLI) | `./sparkx receive --save-dir ./downloads` |
-| GUI receive path | In GUI: Choose folder (native dialog) |
 | Check version | `./sparkx --version` |
 | Add peer manually | `POST /peers` with `{"ip":"...","port":...}` |
 | Check health | `curl -sk https://localhost:53317/health` |
