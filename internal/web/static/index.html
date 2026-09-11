@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SparkX</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">
+</head>
+<body>
+  <div id="app">
+    <!-- Header -->
+    <header class="header">
+      <div class="header-left">
+        <div class="logo">⚡ <span>SparkX</span></div>
+      </div>
+      <div class="header-center">
+        <div class="tunnel-url" id="tunnelUrl" title="Click to copy">
+          <span class="tunnel-label">Tunnel</span>
+          <span class="tunnel-link" id="tunnelLink">connecting...</span>
+          <button class="copy-btn" id="copyBtn" title="Copy URL">📋</button>
+        </div>
+      </div>
+      <div class="header-right">
+        <div class="connection-status" id="connStatus">
+          <span class="status-dot disconnected"></span>
+          <span class="status-text">Disconnected</span>
+        </div>
+        <div class="device-name-wrap">
+          <input type="text" id="deviceName" class="device-name-input" placeholder="Your name..." value="Browser User">
+        </div>
+      </div>
+    </header>
+
+    <!-- Mobile tab bar -->
+    <nav class="mobile-tabs" id="mobileTabs">
+      <button class="tab-btn active" data-tab="peers">📡 Peers</button>
+      <button class="tab-btn" data-tab="send">📤 Send</button>
+      <button class="tab-btn" data-tab="receive">📥 Receive</button>
+    </nav>
+
+    <main class="main">
+      <!-- Sidebar: Peers + Settings -->
+      <aside class="sidebar" id="sidebarPanel">
+        <div class="sidebar-section">
+          <h3 class="section-title">
+            <span class="icon">📡</span> Devices
+            <span class="badge" id="peerCount">0</span>
+          </h3>
+          <div id="peerList" class="peer-list">
+            <div class="empty-state">Scanning network...</div>
+          </div>
+        </div>
+        <div class="sidebar-section">
+          <h3 class="section-title">
+            <span class="icon">🌐</span> Browsers
+            <span class="badge" id="webCount">0</span>
+          </h3>
+          <div id="webClientList" class="peer-list">
+            <div class="empty-state">No browsers connected</div>
+          </div>
+        </div>
+
+        <div class="sidebar-section save-settings">
+          <h3 class="section-title"><span class="icon">💾</span> Save Settings</h3>
+          <div class="setting-row">
+            <label class="toggle-label" for="autoSaveToggle">
+              <span>Auto-save on receive</span>
+              <input type="checkbox" id="autoSaveToggle" class="toggle-input" checked>
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+          <div class="setting-row save-dir-row">
+            <div class="save-dir-info">
+              <span class="save-dir-icon">📂</span>
+              <span class="save-dir-label" id="saveDirLabel" title="Save location">Downloads/</span>
+            </div>
+            <button class="btn-change-dir" id="changeDirBtn" title="Choose folder">Change</button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Content: Two panels -->
+      <section class="content">
+        <div class="panels">
+
+          <!-- ─── SEND Panel ─── -->
+          <div class="panel panel-send" id="sendPanel">
+            <div class="panel-header">
+              <div class="panel-title">
+                <span class="panel-icon send-icon">📤</span>
+                <h2>Send</h2>
+              </div>
+              <button class="btn-clear" id="clearSendBtn" title="Clear send history">Clear</button>
+            </div>
+            <div class="panel-body">
+              <div class="drop-zone" id="dropZone">
+                <div class="drop-zone-inner">
+                  <div class="drop-icon">📁</div>
+                  <h3>Drop files here</h3>
+                  <p>or click to browse</p>
+                  <p class="drop-hint" id="dropHint">Select a device first</p>
+                  <input type="file" id="fileInput" multiple hidden>
+                </div>
+              </div>
+              <div class="transfer-section">
+                <h4 class="sub-title">Outgoing</h4>
+                <div id="sendList" class="transfer-list">
+                  <div class="empty-state small">No outgoing transfers</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ─── RECEIVE Panel ─── -->
+          <div class="panel panel-receive" id="recvPanel">
+            <div class="panel-header">
+              <div class="panel-title">
+                <span class="panel-icon recv-icon">📥</span>
+                <h2>Receive</h2>
+              </div>
+              <button class="btn-clear" id="clearRecvBtn" title="Clear receive history">Clear</button>
+            </div>
+            <div class="panel-body">
+              <div class="transfer-section">
+                <h4 class="sub-title">Incoming</h4>
+                <div id="recvList" class="transfer-list">
+                  <div class="empty-state small">No incoming transfers</div>
+                </div>
+              </div>
+              <div class="divider"></div>
+              <div class="transfer-section">
+                <h4 class="sub-title">Received Files</h4>
+                <div id="receivedList" class="received-list">
+                  <div class="empty-state small">No files received yet</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </section>
+    </main>
+
+    <!-- Transfer request modal -->
+    <div class="modal-overlay" id="modalOverlay" style="display:none">
+      <div class="modal">
+        <div class="modal-header">
+          <h3>📥 Incoming Transfer</h3>
+        </div>
+        <div class="modal-body" id="modalBody"></div>
+        <div class="modal-actions">
+          <button class="btn btn-reject" id="btnReject">Reject</button>
+          <button class="btn btn-accept" id="btnAccept">Accept</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast container -->
+    <div id="toasts" class="toast-container"></div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
