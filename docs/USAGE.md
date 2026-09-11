@@ -219,22 +219,29 @@ Once complete, files appear in the **Received Files** section below the incoming
 
 ---
 
-## 6. Auto-Save Settings
+## 6. Receive Path & Auto-Save Settings
 
-Located at the bottom of the sidebar.
+Located at the bottom of the sidebar under **Receive path (this device)**.
+
+### Two kinds of receive path
+
+| Scope | Where it applies | How to set |
+|-------|------------------|------------|
+| **Server** | Where *this* SparkX server saves files it receives (from any sender) | Start with `--receive-dir /path` or set `SPARKX_RECEIVE_DIR`. Shown in **Settings → Connection Info** as "Server receive path". |
+| **Browser (this device)** | Where *your* browser saves files when you receive them | Sidebar: **Change** (Chrome/Edge) to pick a folder. Other browsers: files go to Downloads. |
 
 ### Auto-save on receive (toggle)
 
-- **On** (default) — Files are automatically saved to your browser's Downloads folder when a transfer reaches 100%.
+- **On** (default) — Files are automatically saved when a transfer reaches 100%.
 - **Off** — Files appear in the Received Files list with a manual "Download" button.
 
 The setting is persisted in your browser's localStorage.
 
-### Save location
+### Browser save location
 
-- By default, files go to your browser's configured download folder (usually `~/Downloads/`).
-- On supported browsers (Chrome, Edge), click **Change** to open a native folder picker via the **File System Access API**. Files will be written directly to the chosen folder without a download dialog.
-- On unsupported browsers (Firefox, Safari), the Change button is hidden and files use the standard browser download.
+- By default, files go to your browser's download folder (shown as "Browser default (Downloads)").
+- On Chrome/Edge, click **Change** to pick a folder (File System Access API). The label updates to the chosen folder name.
+- On unsupported browsers, the hint explains that the folder picker is not available and files save to Downloads.
 
 ---
 
@@ -356,7 +363,7 @@ The tunnel uses HTTPS with a self-signed certificate. Browsers will show a warni
 
 ---
 
-## 10. How Discovery Works
+## 11. How Discovery Works
 
 SparkX automatically finds other SparkX instances on your local network using two methods:
 
@@ -384,17 +391,19 @@ curl -sk -X POST https://localhost:53317/peers \
 
 ---
 
-## 11. Configuration Options
+## 12. Configuration Options
 
 ### CLI Flags
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--port` | `53317` | HTTPS server port |
-| `--device-name` | `sparkx` | Name shown to other devices |
+| `--port` | `53317` | Server port |
+| `--device-name` | hostname or random | Name shown to other devices |
 | `--chunk-size` | `2097152` (2 MB) | Chunk size for large file transfers |
 | `--debug` | `false` | Enable verbose debug logging |
 | `--log-format` | `text` | Log format: `text` or `json` |
+| `--no-tls` | `false` | Use HTTP instead of HTTPS (e.g. trusted LAN) |
+| `--receive-dir` | `~/.sparkx/web-transfers` | Directory where the server saves received files (web uploads) |
 
 ### Environment Variables
 
@@ -407,6 +416,7 @@ You can also configure SparkX via environment variables. These are overridden by
 | `SPARKX_CHUNK_SIZE` | `--chunk-size` |
 | `SPARKX_DEBUG` | `--debug` |
 | `SPARKX_LOG_FORMAT` | `--log-format` |
+| `SPARKX_RECEIVE_DIR` | `--receive-dir` |
 
 ### Examples
 
@@ -434,9 +444,11 @@ SparkX stores data in `~/.sparkx/`:
 ├── key.pem            # TLS private key
 ├── trusted.json       # Trusted peer fingerprints
 ├── transfers/         # Temporary transfer storage (CLI)
-├── web-transfers/     # Temporary transfer storage (Web UI)
+├── web-transfers/     # Default receive dir for web uploads (override with --receive-dir)
 └── meta/              # Transfer resume metadata
 ```
+
+The **server receive path** (where web uploads are saved) defaults to `~/.sparkx/web-transfers` and can be changed with `--receive-dir` or `SPARKX_RECEIVE_DIR`.
 
 ---
 
@@ -483,11 +495,11 @@ The WebSocket connection was lost. The UI will automatically reconnect. If it pe
 - Some browsers block auto-downloads. Check your browser's download settings.
 - If using the File System Access API (custom folder), the browser may re-prompt for permission after a page refresh.
 
-### Files are not saving (CLI)
+### Files are not saving
 
-- CLI transfers: files are stored in `~/.sparkx/transfers/`.
-- Web transfers: files are stored in `~/.sparkx/web-transfers/`.
-- Make sure the disk has enough space and the directory is writable.
+- **CLI transfers:** stored in `~/.sparkx/transfers/`.
+- **Web transfers:** stored in the server receive path (default `~/.sparkx/web-transfers/`, or `--receive-dir`).
+- Ensure the directory is writable and has enough space.
 
 ### Port already in use
 
@@ -521,8 +533,9 @@ For detailed logs to diagnose issues:
 | Send file (Web) | Select peer > drag & drop onto Send panel |
 | Accept transfer (Web) | Click "Accept" in the popup modal |
 | View received files (Web) | Check the Receive panel's "Received Files" section |
-| Change save folder (Web) | Sidebar > Save Settings > Change |
-| Toggle auto-save (Web) | Sidebar > Save Settings > toggle switch |
+| Receive path (Web) | Sidebar > Receive path (this device) > Change (Chrome/Edge) |
+| Server receive path | `--receive-dir /path` or Settings → Connection Info |
+| Toggle auto-save (Web) | Sidebar > Receive path > Auto-save on receive |
 | Send file (CLI) | `./sparkx send file.zip host:port` |
 | Send text (CLI) | `./sparkx send --text "hello" host:port` |
 | Receive mode (CLI) | `./sparkx receive --save-dir ./downloads` |
