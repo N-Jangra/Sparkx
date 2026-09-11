@@ -1,33 +1,52 @@
 package web
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
+	"mime"
+	"mime/multipart"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/estra/sparkx/internal/transfer"
 	"github.com/gorilla/websocket"
 )
 
 var upgrader = websocket.Upgrader{
-	ReadBufferSize:  4096,
-	WriteBufferSize: 4096,
+	ReadBufferSize:  65536,
+	WriteBufferSize: 65536,
 	CheckOrigin:     func(r *http.Request) bool { return true },
 }
 
 type Handler struct {
-	hub    *Hub
-	logger *slog.Logger
+	hub        *Hub
+	logger     *slog.Logger
+	receiveDir string // base directory for received uploads; empty means use default
 }
 
-func NewHandler(hub *Hub, logger *slog.Logger) *Handler {
-	return &Handler{hub: hub, logger: logger}
+func NewHandler(hub *Hub, logger *slog.Logger, receiveDir string) *Handler {
+	return &Handler{hub: hub, logger: logger, receiveDir: receiveDir}
+}
+
+// webTransferBaseDir returns the base directory for web uploads. Prefers h.receiveDir if set.
+func (h *Handler) webTransferBaseDir() string {
+	if h.receiveDir != "" {
+		return h.receiveDir
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "/tmp/sparkx-web-transfers"
+	}
+	return filepath.Join(home, ".sparkx", "web-transfers")
 }
 
 func (h *Handler) Register(mux *http.ServeMux) {
@@ -41,8 +60,9 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /ws", h.handleWebSocket)
 	mux.HandleFunc("POST /api/request-transfer/{peerID}", h.handleRequestTransfer)
 	mux.HandleFunc("POST /api/upload/{transferID}", h.handleUpload)
-	mux.HandleFunc("GET /api/download/{transferID}/{fileName}", h.handleDownload)
+	mux.HandleFunc("GET /api/download/{transferID}/{filePath...}", h.handleDownload)
 	mux.HandleFunc("GET /api/peers", h.handlePeers)
+	mux.HandleFunc("GET /api/server-info", h.handleServerInfo)
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
@@ -80,7 +100,7 @@ func (h *Handler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	client := &Client{
 		ID:        randomID(),
-		Name:      "Browser (" + clientIP + ")",
+		Name:      RandomName(),
 		IP:        clientIP,
 		hub:       h.hub,
 		conn:      conn,
@@ -110,8 +130,9 @@ func (h *Handler) handleRequestTransfer(w http.ResponseWriter, r *http.Request) 
 	}
 
 	var body struct {
-		Files []TransferFile `json:"files"`
-		Text  string         `json:"text"`
+		Files      []TransferFile `json:"files"`
+		Text       string         `json:"text"`
+		FolderName string         `json:"folder_name"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		http.Error(w, `{"error":"invalid json"}`, http.StatusBadRequest)
@@ -122,16 +143,30 @@ func (h *Handler) handleRequestTransfer(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	chunkMB := 2
+	if v := r.Header.Get("X-Chunk-Size"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 1 && n <= 16 {
+			chunkMB = n
+		}
+	}
+	settings := TransferSettings{
+		Compression: r.Header.Get("X-Compression") == "1",
+		ChunkSizeMB: chunkMB,
+		E2E:         r.Header.Get("X-E2E") == "1",
+	}
+
 	transferID := randomID()
 	transfer := &WebTransfer{
-		ID:        transferID,
-		FromID:    senderID,
-		FromName:  senderName,
-		ToID:      peerID,
-		Files:     body.Files,
-		Text:      body.Text,
-		Status:    "pending",
-		CreatedAt: time.Now(),
+		ID:         transferID,
+		FromID:     senderID,
+		FromName:   senderName,
+		ToID:       peerID,
+		Files:      body.Files,
+		FolderName: body.FolderName,
+		Text:       body.Text,
+		Status:     "pending",
+		Settings:   settings,
+		CreatedAt:  time.Now(),
 	}
 
 	h.hub.CreateTransfer(transfer)
@@ -168,7 +203,7 @@ func (h *Handler) handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	dir := filepath.Join(webTransferDir(), transferID)
+	dir := filepath.Join(h.webTransferBaseDir(), transferID)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		http.Error(w, `{"error":"storage error"}`, http.StatusInternalServerError)
 		return
@@ -177,7 +212,16 @@ func (h *Handler) handleUpload(w http.ResponseWriter, r *http.Request) {
 	totalExpected := t.TotalSize()
 	var totalRead int64
 	filePaths := make(map[string]string)
+	compressed := make(map[string]bool)
 	lastBroadcast := time.Now()
+
+	bufSize := t.Settings.ChunkSizeMB * 1024 * 1024
+	if bufSize < 256*1024 {
+		bufSize = 256 * 1024
+	}
+	if bufSize > 16*1024*1024 {
+		bufSize = 16 * 1024 * 1024
+	}
 
 	for {
 		part, err := reader.NextPart()
@@ -189,13 +233,28 @@ func (h *Handler) handleUpload(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 
-		filename := part.FileName()
+		filename := partFullFileName(part)
+		if filename == "" {
+			filename = part.FileName()
+		}
 		if filename == "" {
 			part.Close()
 			continue
 		}
+		if decoded, err := url.QueryUnescape(filename); err == nil {
+			filename = decoded
+		}
 
-		destPath := filepath.Join(dir, filepath.Base(filename))
+		safeName := sanitizeRelPath(filename)
+		shouldCompress := t.Settings.Compression && transfer.ShouldCompress(safeName)
+
+		destPath := filepath.Join(dir, safeName)
+		if shouldCompress {
+			destPath += ".gz"
+		}
+		if subDir := filepath.Dir(destPath); subDir != dir {
+			_ = os.MkdirAll(subDir, 0700)
+		}
 		dest, err := os.Create(destPath)
 		if err != nil {
 			h.logger.Error("file create error", "file", filename, "error", err)
@@ -203,18 +262,27 @@ func (h *Handler) handleUpload(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
-		buf := make([]byte, 64*1024) // 64KB read chunks
+		var diskWriter io.Writer
+		bw := bufio.NewWriterSize(dest, bufSize)
+		diskWriter = bw
+
+		var gz io.WriteCloser
+		if shouldCompress {
+			gz, _ = transfer.CompressStream(bw)
+			diskWriter = gz
+		}
+
+		buf := make([]byte, bufSize)
 		for {
 			n, readErr := part.Read(buf)
 			if n > 0 {
-				if _, wErr := dest.Write(buf[:n]); wErr != nil {
+				if _, wErr := diskWriter.Write(buf[:n]); wErr != nil {
 					h.logger.Error("file write error", "error", wErr)
 					break
 				}
 				totalRead += int64(n)
 
-				// Broadcast progress at most every 150ms.
-				if time.Since(lastBroadcast) > 150*time.Millisecond {
+				if time.Since(lastBroadcast) > 200*time.Millisecond {
 					h.hub.BroadcastProgress(transferID, totalRead, totalExpected)
 					lastBroadcast = time.Now()
 				}
@@ -228,9 +296,16 @@ func (h *Handler) handleUpload(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
+		if gz != nil {
+			gz.Close()
+		}
+		bw.Flush()
 		dest.Close()
 		part.Close()
-		filePaths[filename] = destPath
+		filePaths[safeName] = destPath
+		if shouldCompress {
+			compressed[safeName] = true
+		}
 	}
 
 	if totalRead == 0 || len(filePaths) == 0 {
@@ -240,13 +315,14 @@ func (h *Handler) handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Final 100% broadcast.
 	h.hub.BroadcastProgress(transferID, totalExpected, totalExpected)
 
 	h.hub.SetTransferFilePaths(transferID, filePaths)
+	h.hub.SetTransferCompressed(transferID, compressed)
 	h.hub.CompleteTransfer(transferID)
 
-	h.logger.Info("upload complete", "id", transferID, "bytes", totalRead, "files", len(filePaths))
+	h.logger.Info("upload complete", "id", transferID, "bytes", totalRead, "files", len(filePaths),
+		"compression", t.Settings.Compression, "chunkMB", t.Settings.ChunkSizeMB)
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{"status": "complete"})
@@ -256,7 +332,7 @@ func (h *Handler) handleUpload(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handleDownload(w http.ResponseWriter, r *http.Request) {
 	transferID := r.PathValue("transferID")
-	fileName := r.PathValue("fileName")
+	reqPath := r.PathValue("filePath")
 
 	t, ok := h.hub.GetTransfer(transferID)
 	if !ok {
@@ -268,24 +344,44 @@ func (h *Handler) handleDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	filePath, ok := t.FilePaths[fileName]
+	if decoded, err := url.QueryUnescape(reqPath); err == nil {
+		reqPath = decoded
+	}
+
+	diskPath, ok := t.FilePaths[reqPath]
+	if !ok {
+		diskPath, ok = t.FilePaths[sanitizeRelPath(reqPath)]
+	}
 	if !ok {
 		http.Error(w, `{"error":"file not found"}`, http.StatusNotFound)
 		return
 	}
 
-	f, err := os.Open(filePath)
+	f, err := os.Open(diskPath)
 	if err != nil {
 		http.Error(w, `{"error":"file read error"}`, http.StatusInternalServerError)
 		return
 	}
 	defer f.Close()
 
-	stat, _ := f.Stat()
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, fileName))
+	baseName := filepath.Base(reqPath)
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, baseName))
 	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Length", fmt.Sprintf("%d", stat.Size()))
-	_, _ = io.Copy(w, f)
+
+	isCompressed := t.Compressed[reqPath] || t.Compressed[sanitizeRelPath(reqPath)]
+	if isCompressed {
+		gz, gzErr := transfer.DecompressStream(f)
+		if gzErr != nil {
+			http.Error(w, `{"error":"decompress error"}`, http.StatusInternalServerError)
+			return
+		}
+		defer gz.Close()
+		w.WriteHeader(http.StatusOK)
+		io.Copy(w, gz)
+		return
+	}
+
+	http.ServeContent(w, r, baseName, time.Time{}, f)
 }
 
 // ─── Peers ──────────────────────────────────────────────────────────────────
@@ -295,10 +391,41 @@ func (h *Handler) handlePeers(w http.ResponseWriter, _ *http.Request) {
 	_ = json.NewEncoder(w).Encode(h.hub.getAllPeers())
 }
 
-func webTransferDir() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "/tmp/sparkx-web-transfers"
-	}
-	return filepath.Join(home, ".sparkx", "web-transfers")
+func (h *Handler) handleServerInfo(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(h.hub.ServerInfo)
 }
+
+// partFullFileName extracts the filename from a multipart part's
+// Content-Disposition header WITHOUT calling filepath.Base(), preserving
+// the full relative path (e.g. "folder/sub/file.txt").
+// Go's Part.FileName() strips directories, which breaks folder transfers.
+func partFullFileName(p *multipart.Part) string {
+	cd := p.Header.Get("Content-Disposition")
+	if cd == "" {
+		return ""
+	}
+	_, params, err := mime.ParseMediaType(cd)
+	if err != nil {
+		return ""
+	}
+	return params["filename"]
+}
+
+func sanitizeRelPath(name string) string {
+	name = strings.ReplaceAll(name, "\\", "/")
+	parts := strings.Split(name, "/")
+	var clean []string
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "" || p == "." || p == ".." {
+			continue
+		}
+		clean = append(clean, p)
+	}
+	if len(clean) == 0 {
+		return "unnamed"
+	}
+	return filepath.Join(clean...)
+}
+
