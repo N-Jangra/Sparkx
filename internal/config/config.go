@@ -7,4 +7,7 @@ type Config struct {
 	ChunkSize  int
 	Debug      bool
 	LogFormat  string
+	NoTLS      bool
+	// ReceiveDir is where the server saves received files (web uploads). Empty = default ~/.sparkx/web-transfers.
+	ReceiveDir string
 }
