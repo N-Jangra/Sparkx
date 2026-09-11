@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strconv"
@@ -108,10 +109,13 @@ func runServer(args []string) {
 		QUICEnabled: false,
 		Port:        cfg.Port,
 		ReceivePath: receiveDir,
+		DiscoveryTimeoutSec: cfg.DiscoveryTimeoutSec,
 	}
 	go hub.Run()
 
-	webHandler := web.NewHandler(hub, logger, receiveDir)
+	restartTLS := makeRestartTLSFunc(args, logger)
+	restartServer := makeRestartServerFunc(args, logger)
+	webHandler := web.NewHandler(hub, logger, receiveDir, restartTLS, restartServer)
 	webHandler.Register(srv.Mux())
 
 	announcer := discovery.NewAnnouncer(cfg.DeviceName, localPeerID, cfg.Port)
@@ -123,11 +127,25 @@ func runServer(args []string) {
 			os.Exit(1)
 		}
 	}()
+	go func() {
+		for i := 0; i < 50; i++ {
+			if fp := srv.Fingerprint(); fp != "" {
+				hub.ServerInfo.Fingerprint = fp
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}()
 
 	discoveryCtx, discoveryCancel := context.WithCancel(context.Background())
 	defer discoveryCancel()
 
-	go peerRegistry.StartCleanup(discoveryCtx, 30*time.Second, 10*time.Second)
+	ttl := time.Duration(cfg.DiscoveryTimeoutSec) * time.Second
+	interval := ttl / 3
+	if interval < 2*time.Second {
+		interval = 2 * time.Second
+	}
+	go peerRegistry.StartCleanup(discoveryCtx, ttl, interval)
 
 	if err := announcer.Start(); err != nil {
 		logger.Warn("failed to start mDNS announcer", "error", err)
@@ -191,6 +209,100 @@ func runServer(args []string) {
 	if err := srv.Stop(shutdownCtx); err != nil {
 		logger.Error("graceful shutdown failed", "error", err)
 		os.Exit(1)
+	}
+}
+
+func makeRestartTLSFunc(args []string, logger *slog.Logger) func(enable bool) error {
+	return func(enable bool) error {
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		newArgs := make([]string, 0, len(args)+1)
+		hasNoTLS := false
+		for _, a := range args {
+			if a == "--no-tls" {
+				hasNoTLS = true
+				continue
+			}
+			newArgs = append(newArgs, a)
+		}
+		if !enable && !hasNoTLS {
+			newArgs = append(newArgs, "--no-tls")
+		}
+
+		logger.Info("restarting server with tls", "tls_enabled", enable)
+		execArgs := append([]string{exe}, newArgs...)
+		go func() {
+			time.Sleep(200 * time.Millisecond)
+			if err := syscall.Exec(exe, execArgs, os.Environ()); err != nil {
+				// Fallback for platforms without exec replacement
+				cmd := exec.Command(exe, newArgs...)
+				cmd.Stdout = os.Stdout
+				cmd.Stderr = os.Stderr
+				cmd.Env = os.Environ()
+				if err := cmd.Start(); err != nil {
+					logger.Error("restart failed", "error", err)
+					return
+				}
+				os.Exit(0)
+			}
+		}()
+		return nil
+	}
+}
+
+func makeRestartServerFunc(args []string, logger *slog.Logger) func(opts web.RestartOptions) error {
+	return func(opts web.RestartOptions) error {
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		newArgs := make([]string, 0, len(args)+2)
+		skipNext := false
+		for _, a := range args {
+			if skipNext {
+				skipNext = false
+				continue
+			}
+			if a == "--no-tls" || a == "--port" || a == "--discovery-timeout" {
+				if a == "--port" || a == "--discovery-timeout" {
+					skipNext = true
+				}
+				continue
+			}
+			if strings.HasPrefix(a, "--port=") || strings.HasPrefix(a, "--discovery-timeout=") {
+				continue
+			}
+			newArgs = append(newArgs, a)
+		}
+		if opts.TLSEnabled != nil && !*opts.TLSEnabled {
+			newArgs = append(newArgs, "--no-tls")
+		}
+		if opts.Port != nil && *opts.Port > 0 {
+			newArgs = append(newArgs, "--port", strconv.Itoa(*opts.Port))
+		}
+		if opts.DiscoveryTimeoutSec != nil && *opts.DiscoveryTimeoutSec > 0 {
+			newArgs = append(newArgs, "--discovery-timeout", strconv.Itoa(*opts.DiscoveryTimeoutSec))
+		}
+
+		logger.Info("restarting server with settings", "tls", opts.TLSEnabled, "port", opts.Port, "discovery_timeout", opts.DiscoveryTimeoutSec)
+		execArgs := append([]string{exe}, newArgs...)
+		go func() {
+			time.Sleep(200 * time.Millisecond)
+			if err := syscall.Exec(exe, execArgs, os.Environ()); err != nil {
+				cmd := exec.Command(exe, newArgs...)
+				cmd.Stdout = os.Stdout
+				cmd.Stderr = os.Stderr
+				cmd.Env = os.Environ()
+				if err := cmd.Start(); err != nil {
+					logger.Error("restart failed", "error", err)
+					return
+				}
+				os.Exit(0)
+			}
+		}()
+		return nil
 	}
 }
 
