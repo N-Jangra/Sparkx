@@ -11,7 +11,7 @@ A complete guide to using SparkX for local file sharing — from installation to
 3. [Using the Web UI](#3-using-the-web-ui)
 4. [Send Panel](#4-send-panel)
 5. [Receive Panel](#5-receive-panel)
-6. [Auto-Save Settings](#6-auto-save-settings)
+6. [Receive Path & Auto-Save Settings](#6-receive-path--auto-save-settings)
 7. [Transfer Flow (How It Works)](#7-transfer-flow-how-it-works)
 8. [Using the CLI](#8-using-the-cli)
 9. [The Tunnel (Sharing with Any Device)](#9-the-tunnel-sharing-with-any-device)
@@ -498,7 +498,7 @@ The WebSocket connection was lost. The UI will automatically reconnect. If it pe
 ### Files are not saving
 
 - **CLI transfers:** stored in `~/.sparkx/transfers/`.
-- **Web transfers:** stored in the server receive path (default `~/.sparkx/web-transfers/`, or `--receive-dir`).
+- **Web transfers:** stored in the server receive path (default `~/.sparkx/web-transfers/`, or `--receive-dir` / GUI "Choose folder").
 - Ensure the directory is writable and has enough space.
 
 ### Port already in use
