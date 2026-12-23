@@ -51,7 +51,7 @@ sparkx/
 ├── go.mod
 ├── Makefile
 ├── README.md
-└── WORKFLOW.md (this file)
+└── docs/planning/sprint-roadmap.md (this file)
 ```
 
 ---
@@ -246,5 +246,5 @@ Sprint 0 ► Sprint 1 ► Sprint 2 ► Sprint 3 ► Sprint 4 ► Sprint 5 ► Sp
 
 - All 8 sprints are complete.
 - The project is production-ready with both CLI and web UI.
-- See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for detailed internals.
+- See [docs/ARCHITECTURE.md](../ARCHITECTURE.md) for detailed internals.
 - Future work: mobile-optimized UI, folder transfer, QR code sharing.

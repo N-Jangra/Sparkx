@@ -172,4 +172,4 @@ After MVP works end-to-end, these improvements make it faster and more robust.
 
 ---
 
-*Single source of truth for SparkX MVP. Use WORK_PLAN.md for step-by-step implementation.*
+*Single source of truth for SparkX MVP. Use [work-plan.md](work-plan.md) for step-by-step implementation.*

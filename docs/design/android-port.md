@@ -1,5 +1,7 @@
 # Android Port via gomobile — Feasibility Assessment
 
+> **Status (0.4.0):** done. The Android app is in `android/` and the Go binding in `mobile/`. See [android/README.md](../../android/README.md). The text below is the original assessment.
+
 ## Summary
 
 SparkX **can** be embedded into a native Android app via `gomobile bind`, but it
