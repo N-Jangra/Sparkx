@@ -10,9 +10,8 @@ import (
 )
 
 const (
-	defaultPort      = 53317
-	defaultChunkSize = 2 * 1024 * 1024
-	defaultLogFormat = "text"
+	defaultPort                = 53317
+	defaultLogFormat           = "text"
 	defaultDiscoveryTimeoutSec = 30
 )
 
@@ -45,24 +44,22 @@ func generateDeviceName() string {
 // Flags override env-derived values.
 func Load(args []string) (Config, error) {
 	cfg := Config{
-		Port:       intFromEnv("SPARKX_PORT", defaultPort),
-		DeviceName: stringFromEnv("SPARKX_DEVICE_NAME", generateDeviceName()),
-		ChunkSize:  intFromEnv("SPARKX_CHUNK_SIZE", defaultChunkSize),
-		Debug:      boolFromEnv("SPARKX_DEBUG", false),
-		LogFormat:  stringFromEnv("SPARKX_LOG_FORMAT", defaultLogFormat),
+		Port:                intFromEnv("SPARKX_PORT", defaultPort),
+		DeviceName:          stringFromEnv("SPARKX_DEVICE_NAME", generateDeviceName()),
+		Debug:               boolFromEnv("SPARKX_DEBUG", false),
+		LogFormat:           stringFromEnv("SPARKX_LOG_FORMAT", defaultLogFormat),
 		DiscoveryTimeoutSec: intFromEnv("SPARKX_DISCOVERY_TIMEOUT", defaultDiscoveryTimeoutSec),
-		ReceiveDir: stringFromEnv("SPARKX_RECEIVE_DIR", ""),
+		ReceiveDir:          stringFromEnv("SPARKX_RECEIVE_DIR", ""),
 	}
 
 	fs := flag.NewFlagSet("sparkx", flag.ContinueOnError)
 	fs.IntVar(&cfg.Port, "port", cfg.Port, "server port")
 	fs.StringVar(&cfg.DeviceName, "device-name", cfg.DeviceName, "device display name")
-	fs.IntVar(&cfg.ChunkSize, "chunk-size", cfg.ChunkSize, "chunk size in bytes")
 	fs.BoolVar(&cfg.Debug, "debug", cfg.Debug, "enable debug output")
 	fs.StringVar(&cfg.LogFormat, "log-format", cfg.LogFormat, "log format: text|json")
 	fs.BoolVar(&cfg.NoTLS, "no-tls", cfg.NoTLS, "disable TLS for max speed on trusted LANs")
 	fs.IntVar(&cfg.DiscoveryTimeoutSec, "discovery-timeout", cfg.DiscoveryTimeoutSec, "peer discovery timeout in seconds")
-	fs.StringVar(&cfg.ReceiveDir, "receive-dir", cfg.ReceiveDir, "directory where received files are saved (default: ~/.sparkx/web-transfers)")
+	fs.StringVar(&cfg.ReceiveDir, "receive-dir", cfg.ReceiveDir, "directory where received files are saved (default: ~/Downloads/SparkX)")
 
 	if err := fs.Parse(args); err != nil {
 		return Config{}, err
@@ -80,9 +77,6 @@ func validate(cfg Config) error {
 	}
 	if cfg.DeviceName == "" {
 		return errors.New("device name must not be empty")
-	}
-	if cfg.ChunkSize <= 0 {
-		return fmt.Errorf("invalid chunk size %d: must be > 0", cfg.ChunkSize)
 	}
 	if cfg.DiscoveryTimeoutSec <= 0 {
 		return fmt.Errorf("invalid discovery timeout %d: must be > 0", cfg.DiscoveryTimeoutSec)

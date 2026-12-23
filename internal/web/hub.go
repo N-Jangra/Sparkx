@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/estra/sparkx/internal/identity"
 	"log/slog"
 	"net/url"
 	"strconv"
@@ -26,6 +27,7 @@ type WelcomeData struct {
 	SessionID  string `json:"session_id"`
 	ServerName string `json:"server_name"`
 	TunnelURL  string `json:"tunnel_url"`
+	SaveDir    string `json:"save_dir,omitempty"` // set when this client is the server's own device
 }
 
 type PeerInfo struct {
@@ -33,9 +35,16 @@ type PeerInfo struct {
 	Name   string `json:"name"`
 	IP     string `json:"ip"`
 	Port   int    `json:"port"`
+	URL    string `json:"url,omitempty"`
 	Kind   string `json:"kind"` // "sparkx" or "web"
 	Online bool   `json:"online"`
 	Tunnel bool   `json:"tunnel,omitempty"`
+	// Identity of a SparkX device: its key, the code to compare and whether
+	// the user trusts it.
+	Fingerprint string `json:"fingerprint,omitempty"`
+	Code        string `json:"code,omitempty"`
+	Trust       string `json:"trust,omitempty"`
+	Address     string `json:"address,omitempty"` // set when added by hand
 }
 
 type TransferRequestData struct {
@@ -45,6 +54,11 @@ type TransferRequestData struct {
 	Files      []TransferFile `json:"files"`
 	FolderName string         `json:"folder_name,omitempty"`
 	Text       string         `json:"text,omitempty"`
+	// Set for transfers from another SparkX device.
+	Device      string `json:"device,omitempty"`
+	Fingerprint string `json:"fingerprint,omitempty"`
+	Code        string `json:"code,omitempty"`
+	Trust       string `json:"trust,omitempty"`
 }
 
 type TransferFile struct {
@@ -63,6 +77,8 @@ type TransferProgressData struct {
 type TransferCompleteData struct {
 	ID    string             `json:"id"`
 	Files []TransferFileLink `json:"files"`
+	// SavedTo is set when the files are already at their final destination.
+	SavedTo string `json:"saved_to,omitempty"`
 }
 
 type TransferTextData struct {
@@ -79,25 +95,43 @@ type TransferFileLink struct {
 // TransferSettings holds per-transfer options chosen by the sender.
 type TransferSettings struct {
 	Compression bool `json:"compression"`
-	ChunkSizeMB int  `json:"chunk_size_mb"`
-	E2E         bool `json:"e2e"`
 }
 
 // ─── WebTransfer tracks a web-based transfer ────────────────────────────────
 
 type WebTransfer struct {
-	ID         string
-	FromID     string
-	FromName   string
-	ToID       string
-	Files      []TransferFile
-	FolderName string
-	FilePaths  map[string]string // key = sanitized relative path, value = disk path
-	Compressed map[string]bool   // key = sanitized relative path, true if gzip-compressed on disk
-	Text       string
-	Status     string // pending, accepted, uploading, complete, rejected
-	Settings   TransferSettings
-	CreatedAt  time.Time
+	ID               string
+	FromID           string
+	FromName         string
+	ToID             string
+	Files            []TransferFile
+	FolderName       string
+	FilePaths        map[string]string // key = sanitized relative path, value = disk path
+	Text             string
+	Status           string // pending, accepted, uploading, complete, rejected
+	Settings         TransferSettings
+	CreatedAt        time.Time
+	Relay            *RelayTransfer
+	RelayToken       string
+	RelayProgressURL string
+	// The sending SparkX device: its name and proven key fingerprint.
+	FromDevice      string
+	FromFingerprint string
+
+	// Guarded by Hub.transferMu.
+	Delivered bool             // the receiving device really has every file
+	Received  int64            // bytes the receiving side has written so far
+	served    map[string]int64 // bytes sent to a downloading browser, per file
+}
+
+// RelayTransfer describes the server-to-server leg of a transfer.
+// It is kept private to the web package and never exposed to browsers.
+type RelayTransfer struct {
+	RemoteID    string
+	RemoteURL   string
+	Token       string
+	ProgressURL string
+	Fingerprint string // the receiver's key, which every request must show
 }
 
 // TotalSize returns the sum of all file sizes.
@@ -116,6 +150,7 @@ type Client struct {
 	Name      string
 	IP        string
 	Tunnel    bool
+	Local     bool // connected from the machine running this server
 	hub       *Hub
 	conn      *websocket.Conn
 	send      chan []byte
@@ -190,14 +225,14 @@ type clientMessage struct {
 // ─── Hub ────────────────────────────────────────────────────────────────────
 
 type ServerInfoData struct {
-	DeviceName   string `json:"device_name"`
-	Version      string `json:"version"`
-	Fingerprint  string `json:"fingerprint"`
-	TLSEnabled   bool   `json:"tls_enabled"`
-	QUICEnabled  bool   `json:"quic_enabled"`
-	Port         int    `json:"port"`
-	ReceivePath  string `json:"receive_path,omitempty"` // where server saves received files
-	DiscoveryTimeoutSec int `json:"discovery_timeout_sec"`
+	DeviceName          string `json:"device_name"`
+	Version             string `json:"version"`
+	Fingerprint         string `json:"fingerprint"`
+	DeviceCode          string `json:"device_code,omitempty"`
+	TLSEnabled          bool   `json:"tls_enabled"`
+	Port                int    `json:"port"`
+	ReceivePath         string `json:"receive_path,omitempty"` // where server saves received files
+	DiscoveryTimeoutSec int    `json:"discovery_timeout_sec"`
 }
 
 type Hub struct {
@@ -214,8 +249,14 @@ type Hub struct {
 
 	serverName string
 	tunnelURL  string
-	getPeers   func() []PeerInfo
-	ServerInfo ServerInfoData
+	// TunnelURLFunc, when set, re-reads the address as networks change.
+	TunnelURLFunc func() string
+	getPeers      func() []PeerInfo
+	ServerInfo    ServerInfoData
+	// Trust holds the devices the user has verified.
+	Trust *identity.Store
+	// hasSink reports whether local clients get files written straight to disk.
+	hasSink bool
 }
 
 func NewHub(logger *slog.Logger, serverName, tunnelURL string, getPeers func() []PeerInfo) *Hub {
@@ -233,13 +274,21 @@ func NewHub(logger *slog.Logger, serverName, tunnelURL string, getPeers func() [
 	}
 }
 
+// TunnelURL is the address other devices can use to open this one.
+func (h *Hub) TunnelURL() string {
+	if h.TunnelURLFunc != nil {
+		return h.TunnelURLFunc()
+	}
+	return h.tunnelURL
+}
+
 // ServerInfoSnapshot returns a best-effort server info payload with fallbacks.
 func (h *Hub) ServerInfoSnapshot() ServerInfoData {
 	h.mu.RLock()
 	info := h.ServerInfo
-	tunnelURL := h.tunnelURL
 	serverName := h.serverName
 	h.mu.RUnlock()
+	tunnelURL := h.TunnelURL()
 
 	if info.DeviceName == "" {
 		info.DeviceName = serverName
@@ -267,6 +316,7 @@ func (h *Hub) SetReceivePath(path string) {
 func (h *Hub) Run() {
 	peerTicker := time.NewTicker(3 * time.Second)
 	defer peerTicker.Stop()
+	address := h.TunnelURL()
 
 	for {
 		select {
@@ -285,7 +335,8 @@ func (h *Hub) Run() {
 			welcome, _ := json.Marshal(WelcomeData{
 				SessionID:  client.ID,
 				ServerName: h.serverName,
-				TunnelURL:  h.tunnelURL,
+				TunnelURL:  h.TunnelURL(),
+				SaveDir:    h.saveDirFor(client),
 			})
 			client.sendJSON(WSMessage{Type: "welcome", Data: welcome})
 			h.broadcastPeers()
@@ -305,6 +356,10 @@ func (h *Hub) Run() {
 
 		case <-peerTicker.C:
 			h.broadcastPeers()
+			if now := h.TunnelURL(); now != address {
+				address = now
+				h.broadcastAddress(now)
+			}
 		}
 	}
 }
@@ -345,7 +400,9 @@ func (h *Hub) handleMessage(msg *clientMessage) {
 
 	switch wsMsg.Type {
 	case "set_name":
-		var d struct{ Name string `json:"name"` }
+		var d struct {
+			Name string `json:"name"`
+		}
 		_ = json.Unmarshal(wsMsg.Data, &d)
 		if d.Name != "" {
 			msg.client.Name = d.Name
@@ -353,14 +410,32 @@ func (h *Hub) handleMessage(msg *clientMessage) {
 		}
 
 	case "accept_transfer":
-		var d struct{ ID string `json:"id"` }
+		var d struct {
+			ID string `json:"id"`
+		}
 		_ = json.Unmarshal(wsMsg.Data, &d)
-		h.acceptTransfer(d.ID)
+		if h.isReceiver(msg.client, d.ID) {
+			h.acceptTransfer(d.ID)
+		}
 
 	case "reject_transfer":
-		var d struct{ ID string `json:"id"` }
+		var d struct {
+			ID string `json:"id"`
+		}
 		_ = json.Unmarshal(wsMsg.Data, &d)
-		h.rejectTransfer(d.ID)
+		if h.isReceiver(msg.client, d.ID) {
+			h.rejectTransfer(d.ID)
+		}
+	}
+}
+
+// broadcastAddress tells open pages that the network changed.
+func (h *Hub) broadcastAddress(url string) {
+	data, _ := json.Marshal(url)
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for _, c := range h.clients {
+		c.sendJSON(WSMessage{Type: "address", Data: data})
 	}
 }
 
@@ -378,7 +453,13 @@ func (h *Hub) broadcastPeers() {
 func (h *Hub) getAllPeers() []PeerInfo {
 	var peers []PeerInfo
 	if h.getPeers != nil {
-		peers = append(peers, h.getPeers()...)
+		for _, p := range h.getPeers() {
+			if p.Fingerprint != "" && h.Trust != nil {
+				p.Code = identity.Code(p.Fingerprint)
+				p.Trust = h.Trust.Status(p.Fingerprint, p.Name)
+			}
+			peers = append(peers, p)
+		}
 	}
 	h.mu.RLock()
 	for _, c := range h.clients {
@@ -398,6 +479,129 @@ func (h *Hub) GetClient(id string) (*Client, bool) {
 	return c, ok
 }
 
+// FindPeer returns a discovered SparkX peer by its stable device ID.
+func (h *Hub) FindPeer(id string) (PeerInfo, bool) {
+	for _, p := range h.getAllPeers() {
+		if p.ID == id {
+			return p, true
+		}
+	}
+	return PeerInfo{}, false
+}
+
+// LocalClient returns a UI running on this device, if one is open.
+func (h *Hub) LocalClient() (*Client, bool) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for _, c := range h.clients {
+		if c.Local {
+			return c, true
+		}
+	}
+	return nil, false
+}
+
+// FirstWebClient prefers this device's own UI over remote browsers.
+func (h *Hub) FirstWebClient() (*Client, bool) {
+	if c, ok := h.LocalClient(); ok {
+		return c, true
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for _, c := range h.clients {
+		return c, true
+	}
+	return nil, false
+}
+
+func (h *Hub) saveDirFor(c *Client) string {
+	if !c.Local || !h.hasSink {
+		return ""
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.ServerInfo.ReceivePath
+}
+
+func (h *Hub) send(clientID, kind string, data any) {
+	d, _ := json.Marshal(data)
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	if c, ok := h.clients[clientID]; ok {
+		c.sendJSON(WSMessage{Type: kind, Data: d})
+	}
+}
+
+// MarkDelivered records that the receiver has the files and tells both ends.
+func (h *Hub) MarkDelivered(transferID string) {
+	h.transferMu.Lock()
+	t, ok := h.transfers[transferID]
+	if !ok || t.Delivered {
+		h.transferMu.Unlock()
+		return
+	}
+	t.Delivered = true
+	t.Status = "complete"
+	h.transferMu.Unlock()
+	h.send(t.FromID, "transfer_delivered", map[string]string{"id": transferID})
+}
+
+// State returns a consistent view of a transfer for the sending side.
+func (h *Hub) State(transferID string) (status string, received int64) {
+	h.transferMu.RLock()
+	defer h.transferMu.RUnlock()
+	t, ok := h.transfers[transferID]
+	if !ok {
+		return "", 0
+	}
+	if t.Status == "complete" && !t.Delivered {
+		return "staged", t.Received
+	}
+	return t.Status, t.Received
+}
+
+// Fail marks a transfer as failed and tells both ends.
+func (h *Hub) Fail(transferID string) {
+	h.SetTransferStatus(transferID, "failed")
+	t, ok := h.GetTransfer(transferID)
+	if !ok {
+		return
+	}
+	for _, id := range []string{t.FromID, t.ToID} {
+		h.send(id, "transfer_failed", map[string]string{"id": transferID})
+	}
+}
+
+func (h *Hub) NotifyTransfer(transferID, kind string) {
+	t, ok := h.GetTransfer(transferID)
+	if !ok {
+		return
+	}
+	d, _ := json.Marshal(map[string]string{"id": transferID})
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	if c, ok := h.clients[t.FromID]; ok {
+		c.sendJSON(WSMessage{Type: kind, Data: d})
+	}
+}
+
+func (h *Hub) NotifyProgress(transferID string, bytesSent, bytesTotal int64) {
+	t, ok := h.GetTransfer(transferID)
+	if !ok {
+		return
+	}
+	pct := float64(0)
+	if bytesTotal > 0 {
+		pct = float64(bytesSent) / float64(bytesTotal) * 100
+	}
+	d, _ := json.Marshal(TransferProgressData{ID: transferID, Percent: pct, BytesSent: bytesSent, BytesTotal: bytesTotal})
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	if c, ok := h.clients[t.FromID]; ok {
+		c.sendJSON(WSMessage{Type: "transfer_progress", Data: d})
+	}
+}
+
 // ─── Transfer lifecycle ─────────────────────────────────────────────────────
 
 // CreateTransfer stores a metadata-only transfer and notifies the receiver.
@@ -412,10 +616,16 @@ func (h *Hub) CreateTransfer(t *WebTransfer) {
 	h.mu.RUnlock()
 
 	if ok {
-		reqData, _ := json.Marshal(TransferRequestData{
+		request := TransferRequestData{
 			ID: t.ID, FromID: t.FromID, FromName: t.FromName,
 			Files: t.Files, FolderName: t.FolderName, Text: t.Text,
-		})
+		}
+		if t.FromFingerprint != "" && h.Trust != nil {
+			request.Device, request.Fingerprint = t.FromDevice, t.FromFingerprint
+			request.Code = identity.Code(t.FromFingerprint)
+			request.Trust = h.Trust.Status(t.FromFingerprint, t.FromDevice)
+		}
+		reqData, _ := json.Marshal(request)
 		target.sendJSON(WSMessage{Type: "transfer_request", Data: reqData})
 	}
 }
@@ -443,14 +653,6 @@ func (h *Hub) SetTransferFilePaths(id string, paths map[string]string) {
 	}
 }
 
-func (h *Hub) SetTransferCompressed(id string, compressed map[string]bool) {
-	h.transferMu.Lock()
-	defer h.transferMu.Unlock()
-	if t, ok := h.transfers[id]; ok {
-		t.Compressed = compressed
-	}
-}
-
 // acceptTransfer: receiver accepted → tell sender to start uploading.
 func (h *Hub) acceptTransfer(transferID string) {
 	h.transferMu.Lock()
@@ -465,6 +667,9 @@ func (h *Hub) acceptTransfer(transferID string) {
 	// Text-only transfer: deliver immediately, no upload.
 	if t.Text != "" && len(t.Files) == 0 {
 		h.SetTransferStatus(transferID, "complete")
+		h.transferMu.Lock()
+		t.Delivered = true
+		h.transferMu.Unlock()
 		textData, _ := json.Marshal(TransferTextData{ID: transferID, Text: t.Text})
 		deliveredData, _ := json.Marshal(map[string]string{"id": transferID})
 
@@ -523,6 +728,10 @@ func (h *Hub) BroadcastProgress(transferID string, bytesSent, bytesTotal int64) 
 	if !ok {
 		return
 	}
+	h.transferMu.Lock()
+	t.Received = bytesSent
+	h.transferMu.Unlock()
+
 	var pct float64
 	if bytesTotal > 0 {
 		pct = float64(bytesSent) / float64(bytesTotal) * 100
@@ -569,20 +778,21 @@ func (h *Hub) CompleteTransfer(transferID string) {
 		encodedPath = strings.ReplaceAll(encodedPath, "%2F", "/")
 		links = append(links, TransferFileLink{
 			Name: relPath, Size: size,
-			URL:  "/api/download/" + transferID + "/" + encodedPath,
+			URL: "/api/download/" + transferID + "/" + encodedPath,
 		})
 	}
 
 	completeData, _ := json.Marshal(TransferCompleteData{ID: transferID, Files: links})
-	deliveredData, _ := json.Marshal(map[string]string{"id": transferID})
+	stagedData, _ := json.Marshal(map[string]string{"id": transferID})
 
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	if c, ok := h.clients[t.ToID]; ok {
 		c.sendJSON(WSMessage{Type: "transfer_complete", Data: completeData})
 	}
+	// The files are on this host only; delivery happens when they are downloaded.
 	if c, ok := h.clients[t.FromID]; ok {
-		c.sendJSON(WSMessage{Type: "transfer_delivered", Data: deliveredData})
+		c.sendJSON(WSMessage{Type: "transfer_staged", Data: stagedData})
 	}
 }
 
@@ -624,4 +834,12 @@ func RandomName() string {
 	adj := adjectives[int(ab[0])%len(adjectives)]
 	ani := animals[int(ab[1])%len(animals)]
 	return adj + " " + ani
+}
+
+// isReceiver stops one client from answering a request addressed to another.
+func (h *Hub) isReceiver(c *Client, transferID string) bool {
+	h.transferMu.RLock()
+	defer h.transferMu.RUnlock()
+	t, ok := h.transfers[transferID]
+	return ok && t.ToID == c.ID
 }

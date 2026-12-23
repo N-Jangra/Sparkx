@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"net"
 	"time"
+
+	"github.com/estra/sparkx/internal/netaddr"
 )
 
 const (
@@ -16,9 +18,12 @@ const (
 )
 
 type udpAnnouncement struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Port int    `json:"port"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Port     int    `json:"port"`
+	Protocol string `json:"protocol"`
+	Reply    bool   `json:"reply,omitempty"` // answers are never answered
+	FP       string `json:"fp,omitempty"`    // certificate fingerprint
 }
 
 // UDPBroadcaster sends periodic UDP broadcast packets as a fallback discovery mechanism.
@@ -27,10 +32,17 @@ type UDPBroadcaster struct {
 	name          string
 	servicePort   int
 	broadcastPort int
+	protocol      string
 	conn          *net.UDPConn
+	// Fingerprint of this device's certificate, set before Start.
+	Fingerprint string
 }
 
 func NewUDPBroadcaster(id, name string, servicePort, broadcastPort int) *UDPBroadcaster {
+	return NewUDPBroadcasterWithProtocol(id, name, servicePort, broadcastPort, "https")
+}
+
+func NewUDPBroadcasterWithProtocol(id, name string, servicePort, broadcastPort int, protocol string) *UDPBroadcaster {
 	if broadcastPort == 0 {
 		broadcastPort = defaultBroadcastPort
 	}
@@ -39,14 +51,14 @@ func NewUDPBroadcaster(id, name string, servicePort, broadcastPort int) *UDPBroa
 		name:          name,
 		servicePort:   servicePort,
 		broadcastPort: broadcastPort,
+		protocol:      protocol,
 	}
 }
 
 func (b *UDPBroadcaster) Start(ctx context.Context) error {
-	addr := &net.UDPAddr{IP: net.IPv4bcast, Port: b.broadcastPort}
-	conn, err := net.DialUDP("udp4", nil, addr)
+	conn, err := net.ListenUDP("udp4", nil)
 	if err != nil {
-		return fmt.Errorf("udp broadcast dial: %w", err)
+		return fmt.Errorf("udp broadcast socket: %w", err)
 	}
 	b.conn = conn
 
@@ -60,9 +72,11 @@ func (b *UDPBroadcaster) loop(ctx context.Context) {
 	defer b.conn.Close()
 
 	payload, _ := json.Marshal(udpAnnouncement{
-		ID:   b.id,
-		Name: b.name,
-		Port: b.servicePort,
+		ID:       b.id,
+		Name:     b.name,
+		Port:     b.servicePort,
+		Protocol: b.protocol,
+		FP:       b.Fingerprint,
 	})
 
 	for {
@@ -70,17 +84,39 @@ func (b *UDPBroadcaster) loop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if _, err := b.conn.Write(payload); err != nil {
-				slog.Debug("udp broadcast send failed", "error", err)
+			// Re-read every time: hotspots and cables come and go.
+			for _, ip := range broadcastTargets(netaddr.LAN()) {
+				if _, err := b.conn.WriteToUDP(payload, &net.UDPAddr{IP: ip, Port: b.broadcastPort}); err != nil {
+					slog.Debug("udp broadcast send failed", "to", ip, "error", err)
+				}
 			}
 		}
 	}
+}
+
+// broadcastTargets covers every local network. 255.255.255.255 alone follows
+// the default route, which on a hotspot phone is mobile data.
+func broadcastTargets(addrs []netaddr.Addr) []net.IP {
+	targets := []net.IP{net.IPv4bcast}
+	for _, a := range addrs {
+		if ip := a.Broadcast(); a.CanBroadcast && ip != nil {
+			targets = append(targets, ip)
+		}
+	}
+	return targets
 }
 
 // UDPListener listens for UDP broadcast discovery packets.
 type UDPListener struct {
 	broadcastPort int
 	localID       string
+	reply         []byte
+}
+
+// SetReply makes the listener answer each announcement directly, so two
+// devices find each other even when broadcasts only get through one way.
+func (l *UDPListener) SetReply(name string, servicePort int, protocol, fingerprint string) {
+	l.reply, _ = json.Marshal(udpAnnouncement{ID: l.localID, Name: name, Port: servicePort, Protocol: protocol, FP: fingerprint, Reply: true})
 }
 
 func NewUDPListener(broadcastPort int, localID string) *UDPListener {
@@ -127,11 +163,25 @@ func (l *UDPListener) loop(ctx context.Context, conn *net.UDPConn, onPeer func(P
 			continue
 		}
 
+		if l.reply != nil && !ann.Reply {
+			_, _ = conn.WriteToUDP(l.reply, &net.UDPAddr{IP: remoteAddr.IP, Port: l.broadcastPort})
+		}
+
 		onPeer(Peer{
-			ID:   ann.ID,
-			Name: ann.Name,
-			IP:   remoteAddr.IP.String(),
-			Port: ann.Port,
+			Fingerprint: ann.FP,
+			ID:          ann.ID,
+			Name:        ann.Name,
+			IP:          remoteAddr.IP.String(),
+			Port:        ann.Port,
+			Protocol:    protocolOrHTTP(ann.Protocol),
+			URL:         fmt.Sprintf("%s://%s:%d", protocolOrHTTP(ann.Protocol), remoteAddr.IP.String(), ann.Port),
 		})
 	}
+}
+
+func protocolOrHTTP(protocol string) string {
+	if protocol == "https" {
+		return protocol
+	}
+	return "http"
 }

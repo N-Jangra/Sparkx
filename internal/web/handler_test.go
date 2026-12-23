@@ -24,7 +24,6 @@ func newTestHub() *Hub {
 		Version:     "1.0.0-test",
 		Fingerprint: "AA:BB:CC:DD",
 		TLSEnabled:  true,
-		QUICEnabled: false,
 		Port:        53317,
 	}
 	return hub
@@ -77,9 +76,6 @@ func TestServerInfoEndpoint(t *testing.T) {
 	if !info.TLSEnabled {
 		t.Error("TLSEnabled = false, want true")
 	}
-	if info.QUICEnabled {
-		t.Error("QUICEnabled = true, want false")
-	}
 	if info.Port != 53317 {
 		t.Errorf("Port = %d, want 53317", info.Port)
 	}
@@ -89,7 +85,6 @@ func TestServerInfoReflectsChanges(t *testing.T) {
 	h, hub := newTestHandler()
 
 	hub.ServerInfo.TLSEnabled = false
-	hub.ServerInfo.QUICEnabled = true
 	hub.ServerInfo.DeviceName = "UpdatedDevice"
 	hub.ServerInfo.Port = 8080
 
@@ -102,9 +97,6 @@ func TestServerInfoReflectsChanges(t *testing.T) {
 
 	if info.TLSEnabled {
 		t.Error("TLSEnabled should be false after update")
-	}
-	if !info.QUICEnabled {
-		t.Error("QUICEnabled should be true after update")
 	}
 	if info.DeviceName != "UpdatedDevice" {
 		t.Errorf("DeviceName = %q, want UpdatedDevice", info.DeviceName)
@@ -283,8 +275,6 @@ func TestRequestTransferSettingsHeaders(t *testing.T) {
 	req.Header.Set("X-Sender-Name", "TestSender")
 	req.Header.Set("X-Protocol", "http")
 	req.Header.Set("X-Compression", "1")
-	req.Header.Set("X-Chunk-Size", "4")
-	req.Header.Set("X-E2E", "1")
 
 	rr := httptest.NewRecorder()
 	h.handleRequestTransfer(rr, req)
@@ -309,12 +299,6 @@ func TestRequestTransferSettingsHeaders(t *testing.T) {
 	}
 	if req.Header.Get("X-Compression") != "1" {
 		t.Error("X-Compression header not preserved")
-	}
-	if req.Header.Get("X-Chunk-Size") != "4" {
-		t.Error("X-Chunk-Size header not preserved")
-	}
-	if req.Header.Get("X-E2E") != "1" {
-		t.Error("X-E2E header not preserved")
 	}
 }
 
@@ -690,127 +674,6 @@ func TestUploadURLEncodedFilenames(t *testing.T) {
 	}
 }
 
-// ─── Compression round-trip ──────────────────────────────────────────────────
-
-func TestUploadWithCompressionEnabled(t *testing.T) {
-	h, hub := newTestHandler()
-	go hub.Run()
-
-	tid := randomID()
-	hub.transferMu.Lock()
-	hub.transfers[tid] = &WebTransfer{
-		ID:     tid,
-		FromID: "s1",
-		ToID:   "r1",
-		Files: []TransferFile{
-			{Name: "code.go", Size: 13, Type: "text/plain"},
-		},
-		Status:    "accepted",
-		Settings:  TransferSettings{Compression: true, ChunkSizeMB: 1},
-		CreatedAt: time.Now(),
-	}
-	hub.transferMu.Unlock()
-
-	var body bytes.Buffer
-	writer := multipart.NewWriter(&body)
-	part, _ := writer.CreateFormFile("files", "code.go")
-	_, _ = part.Write([]byte("package main\n"))
-	_ = writer.Close()
-
-	req := httptest.NewRequest(http.MethodPost, "/api/upload/"+tid, &body)
-	req.SetPathValue("transferID", tid)
-	req.Header.Set("Content-Type", writer.FormDataContentType())
-	rr := httptest.NewRecorder()
-	h.handleUpload(rr, req)
-
-	if rr.Code != http.StatusOK {
-		t.Fatalf("upload status = %d, want 200. body: %s", rr.Code, rr.Body.String())
-	}
-
-	transfer, _ := hub.GetTransfer(tid)
-	if transfer.Status != "complete" {
-		t.Fatalf("status = %q, want complete", transfer.Status)
-	}
-	if !transfer.Compressed["code.go"] {
-		t.Error("expected code.go to be marked as compressed")
-	}
-	diskPath := transfer.FilePaths["code.go"]
-	if !strings.HasSuffix(diskPath, ".gz") {
-		t.Errorf("disk path %q should end with .gz", diskPath)
-	}
-
-	// Download should transparently decompress
-	dlReq := httptest.NewRequest(http.MethodGet, "/api/download/"+tid+"/code.go", nil)
-	dlReq.SetPathValue("transferID", tid)
-	dlReq.SetPathValue("filePath", "code.go")
-	dlRR := httptest.NewRecorder()
-	h.handleDownload(dlRR, dlReq)
-
-	if dlRR.Code != http.StatusOK {
-		t.Fatalf("download status = %d, want 200", dlRR.Code)
-	}
-	if got := dlRR.Body.String(); got != "package main\n" {
-		t.Errorf("decompressed content = %q, want %q", got, "package main\n")
-	}
-}
-
-func TestUploadMediaSkipsCompression(t *testing.T) {
-	h, hub := newTestHandler()
-	go hub.Run()
-
-	tid := randomID()
-	hub.transferMu.Lock()
-	hub.transfers[tid] = &WebTransfer{
-		ID:     tid,
-		FromID: "s1",
-		ToID:   "r1",
-		Files: []TransferFile{
-			{Name: "photo.jpg", Size: 9, Type: "image/jpeg"},
-		},
-		Status:    "accepted",
-		Settings:  TransferSettings{Compression: true, ChunkSizeMB: 2},
-		CreatedAt: time.Now(),
-	}
-	hub.transferMu.Unlock()
-
-	var body bytes.Buffer
-	writer := multipart.NewWriter(&body)
-	part, _ := writer.CreateFormFile("files", "photo.jpg")
-	_, _ = part.Write([]byte("fake-jpeg"))
-	_ = writer.Close()
-
-	req := httptest.NewRequest(http.MethodPost, "/api/upload/"+tid, &body)
-	req.SetPathValue("transferID", tid)
-	req.Header.Set("Content-Type", writer.FormDataContentType())
-	rr := httptest.NewRecorder()
-	h.handleUpload(rr, req)
-
-	if rr.Code != http.StatusOK {
-		t.Fatalf("upload status = %d, want 200", rr.Code)
-	}
-
-	transfer, _ := hub.GetTransfer(tid)
-	if transfer.Compressed["photo.jpg"] {
-		t.Error("JPEG should NOT be compressed")
-	}
-	if strings.HasSuffix(transfer.FilePaths["photo.jpg"], ".gz") {
-		t.Error("JPEG disk path should NOT end with .gz")
-	}
-
-	dlReq := httptest.NewRequest(http.MethodGet, "/api/download/"+tid+"/photo.jpg", nil)
-	dlReq.SetPathValue("transferID", tid)
-	dlReq.SetPathValue("filePath", "photo.jpg")
-	dlRR := httptest.NewRecorder()
-	h.handleDownload(dlRR, dlReq)
-
-	if dlRR.Code != http.StatusOK {
-		t.Fatalf("download status = %d, want 200", dlRR.Code)
-	}
-	if got := dlRR.Body.String(); got != "fake-jpeg" {
-		t.Errorf("content = %q, want %q", got, "fake-jpeg")
-	}
-}
-
 // ─── Settings headers stored on transfer ────────────────────────────────────
 
 func TestSettingsStoredOnTransfer(t *testing.T) {
@@ -829,8 +692,6 @@ func TestSettingsStoredOnTransfer(t *testing.T) {
 	req.Header.Set("X-Session-ID", "s1")
 	req.Header.Set("X-Sender-Name", "Tester")
 	req.Header.Set("X-Compression", "1")
-	req.Header.Set("X-Chunk-Size", "8")
-	req.Header.Set("X-E2E", "1")
 
 	rr := httptest.NewRecorder()
 	h.handleRequestTransfer(rr, req)
@@ -849,12 +710,6 @@ func TestSettingsStoredOnTransfer(t *testing.T) {
 	}
 	if !transfer.Settings.Compression {
 		t.Error("expected Compression to be true")
-	}
-	if transfer.Settings.ChunkSizeMB != 8 {
-		t.Errorf("ChunkSizeMB = %d, want 8", transfer.Settings.ChunkSizeMB)
-	}
-	if !transfer.Settings.E2E {
-		t.Error("expected E2E to be true")
 	}
 }
 
@@ -882,55 +737,6 @@ func TestSettingsDefaultValues(t *testing.T) {
 	transfer, _ := hub.GetTransfer(tid)
 	if transfer.Settings.Compression {
 		t.Error("Compression should default to false")
-	}
-	if transfer.Settings.ChunkSizeMB != 2 {
-		t.Errorf("ChunkSizeMB should default to 2, got %d", transfer.Settings.ChunkSizeMB)
-	}
-	if transfer.Settings.E2E {
-		t.Error("E2E should default to false")
-	}
-}
-
-func TestChunkSizeAffectsBufferSizing(t *testing.T) {
-	h, hub := newTestHandler()
-	go hub.Run()
-
-	for _, chunkMB := range []int{1, 4, 8} {
-		tid := randomID()
-		hub.transferMu.Lock()
-		hub.transfers[tid] = &WebTransfer{
-			ID:     tid,
-			FromID: "s1",
-			ToID:   "r1",
-			Files: []TransferFile{
-				{Name: "data.bin", Size: 4, Type: "application/octet-stream"},
-			},
-			Status:    "accepted",
-			Settings:  TransferSettings{ChunkSizeMB: chunkMB},
-			CreatedAt: time.Now(),
-		}
-		hub.transferMu.Unlock()
-
-		var body bytes.Buffer
-		writer := multipart.NewWriter(&body)
-		part, _ := writer.CreateFormFile("files", "data.bin")
-		_, _ = part.Write([]byte("test"))
-		_ = writer.Close()
-
-		req := httptest.NewRequest(http.MethodPost, "/api/upload/"+tid, &body)
-		req.SetPathValue("transferID", tid)
-		req.Header.Set("Content-Type", writer.FormDataContentType())
-		rr := httptest.NewRecorder()
-		h.handleUpload(rr, req)
-
-		if rr.Code != http.StatusOK {
-			t.Errorf("chunk=%dMB: upload status = %d, want 200", chunkMB, rr.Code)
-			continue
-		}
-		transfer, _ := hub.GetTransfer(tid)
-		if transfer.Status != "complete" {
-			t.Errorf("chunk=%dMB: status = %q, want complete", chunkMB, transfer.Status)
-		}
 	}
 }
 

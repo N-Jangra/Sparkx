@@ -6,12 +6,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"time"
 
 	"github.com/estra/sparkx/internal/config"
 	"github.com/estra/sparkx/internal/discovery"
-	"github.com/estra/sparkx/internal/transfer"
+	"github.com/estra/sparkx/internal/identity"
 )
 
 // Version is set at build time via ldflags.
@@ -19,8 +20,6 @@ var Version = "dev"
 
 type PeerStore interface {
 	List() []discovery.Peer
-	Add(peer discovery.Peer)
-	Get(id string) (discovery.Peer, bool)
 }
 
 type Server struct {
@@ -31,27 +30,23 @@ type Server struct {
 	peers       PeerStore
 	tlsCert     tls.Certificate
 	fingerprint string
-	transfers   *TransferStore
-	transferMgr *transfer.TransferManager
 }
 
 func New(cfg config.Config, logger *slog.Logger, peers PeerStore) *Server {
 	mux := http.NewServeMux()
 
 	s := &Server{
-		cfg:         cfg,
-		logger:      logger,
-		mux:         mux,
-		peers:       peers,
-		transfers:   NewTransferStore(),
-		transferMgr: transfer.NewTransferManager(),
+		cfg:    cfg,
+		logger: logger,
+		mux:    mux,
+		peers:  peers,
 	}
 
 	s.registerRoutes()
 
 	s.http = &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.Port),
-		Handler:           mux,
+		Handler:           guard(mux),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    1 << 20,
@@ -70,7 +65,7 @@ func (s *Server) Start() error {
 		return nil
 	}
 
-	cert, err := LoadOrGenerateTLS()
+	cert, err := LoadIdentity(s.cfg.CertDir)
 	if err != nil {
 		return fmt.Errorf("load tls: %w", err)
 	}
@@ -87,7 +82,20 @@ func (s *Server) Start() error {
 		},
 	}
 
+	identity.RequestPeerCerts(s.http.TLSConfig)
+
 	s.logger.Info("starting server (HTTPS)", "addr", s.http.Addr)
+	if s.cfg.PlainLoopback {
+		ln, err := net.Listen("tcp", s.http.Addr)
+		if err != nil {
+			return err
+		}
+		s.http.Handler = guard(requireTLSFromNetwork(s.mux))
+		if err := s.http.Serve(newMixedListener(ln, s.http.TLSConfig)); err != nil && err != http.ErrServerClosed {
+			return err
+		}
+		return nil
+	}
 	if err := s.http.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {
 		return err
 	}
@@ -122,19 +130,6 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /health", s.handleHealth)
 	s.mux.HandleFunc("GET /info", s.handleInfo)
 	s.mux.HandleFunc("GET /peers", s.handleListPeers)
-	s.mux.HandleFunc("POST /peers", s.handleAddPeer)
-	s.mux.HandleFunc("POST /send", s.handleSend)
-	s.mux.HandleFunc("POST /text", s.handleText)
-	s.mux.HandleFunc("GET /receive/{id}", s.handleReceive)
-	s.mux.HandleFunc("POST /accept/{id}", s.handleAccept)
-
-	// Chunked transfer routes.
-	s.mux.HandleFunc("POST /transfer/session", s.handleCreateSession)
-	s.mux.HandleFunc("GET /transfer/meta/{sessionID}", s.handleSessionMeta)
-	s.mux.HandleFunc("POST /transfer/chunk/{sessionID}/{fileID}/{chunkIndex}", s.handleChunk)
-	s.mux.HandleFunc("GET /transfer/progress/{sessionID}", s.handleSessionProgress)
-	s.mux.HandleFunc("GET /transfer/missing/{sessionID}", s.handleMissingChunks)
-	s.mux.HandleFunc("DELETE /transfer/{sessionID}", s.handleCancelSession)
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
@@ -145,6 +140,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) handleInfo(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{
+		"id":          s.cfg.DeviceID,
 		"device_name": s.cfg.DeviceName,
 		"port":        fmt.Sprintf("%d", s.cfg.Port),
 		"fingerprint": s.fingerprint,
@@ -159,31 +155,4 @@ func (s *Server) handleListPeers(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	_ = json.NewEncoder(w).Encode(s.peers.List())
-}
-
-func (s *Server) handleAddPeer(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		IP   string `json:"ip"`
-		Port int    `json:"port"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		http.Error(w, `{"error":"invalid json"}`, http.StatusBadRequest)
-		return
-	}
-	if body.IP == "" || body.Port == 0 {
-		http.Error(w, `{"error":"ip and port required"}`, http.StatusBadRequest)
-		return
-	}
-
-	peer := discovery.Peer{
-		ID:   fmt.Sprintf("manual-%s:%d", body.IP, body.Port),
-		Name: fmt.Sprintf("%s:%d", body.IP, body.Port),
-		IP:   body.IP,
-		Port: body.Port,
-	}
-	s.peers.Add(peer)
-
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
-	_ = json.NewEncoder(w).Encode(peer)
 }
