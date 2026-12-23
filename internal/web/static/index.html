@@ -10,6 +10,10 @@
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" style="display:none;">
     <defs>
+      <symbol id="icon-paste" viewBox="0 0 24 24"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></symbol>
+      <symbol id="icon-back" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol>
+      <symbol id="icon-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></symbol>
+      <symbol id="icon-palette" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></symbol>
       <symbol id="icon-bolt" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></symbol>
       <symbol id="icon-receive" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
       <symbol id="icon-send" viewBox="0 0 24 24"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></symbol>
@@ -110,7 +114,7 @@
               <span class="send-opt-label" data-i18n="media">Media</span>
             </button>
             <button class="send-opt" id="optPaste">
-              <svg class="icon send-opt-icon" aria-hidden="true"><use href="#icon-doc"></use></svg>
+              <svg class="icon send-opt-icon" aria-hidden="true"><use href="#icon-paste"></use></svg>
               <span class="send-opt-label" data-i18n="paste">Paste</span>
             </button>
             <button class="send-opt" id="optText">
@@ -163,7 +167,7 @@
           </div>
 
           <div class="send-actions">
-            <button class="btn-action primary" id="sendNextBtn" data-i18n="next">Next</button>
+            <button class="btn-action primary" id="sendNextBtn" disabled data-i18n="next">Next</button>
           </div>
         </div>
 
@@ -171,8 +175,8 @@
           <div class="section-header">
             <span data-i18n="select_destination">2. Select destination</span>
             <div style="display:flex; gap:8px;">
-              <button class="btn-action" id="refreshPeersBtn" style="padding: 4px 10px; font-size: 0.75rem;" data-i18n="refresh">Refresh</button>
-              <button class="btn-action" id="sendBackBtn" style="padding: 4px 10px; font-size: 0.75rem;" data-i18n="back">Back</button>
+              <button class="btn-action radar-action" id="refreshPeersBtn" data-i18n="refresh">Refresh</button>
+              <button class="btn-action radar-action" id="sendBackBtn" data-i18n="back">Back</button>
             </div>
           </div>
 
@@ -183,6 +187,11 @@
               <div class="radar-center"></div>
             </div>
           </div>
+          <div id="peerList" class="peer-grid"></div>
+          <form class="add-device host-only" id="addDeviceForm">
+            <input id="addDeviceInput" class="select-input" placeholder="Add by address, e.g. 192.168.1.9" autocomplete="off" inputmode="url">
+            <button type="submit" class="btn-action">Add</button>
+          </form>
         </div>
 
         <div class="history-inline">
@@ -219,6 +228,7 @@
           <div class="tunnel-label" data-i18n="tunnel">Tunnel</div>
           <div class="tunnel-link" id="tunnelLink">connecting...</div>
           <button class="btn-action" id="tunnelCopyBtn" data-i18n="copy">Copy</button>
+          <img class="tunnel-qr" id="tunnelQR" alt="QR code of the address" width="200" height="200">
         </div>
         <div id="tunnelList" class="history-list">
           <div class="empty-state" data-i18n="no_tunnel">No tunnel devices</div>
@@ -227,10 +237,12 @@
 
       <div id="view-transfer" class="view">
         <div class="section-header">
+          <button class="back-btn" id="transferBackBtn" aria-label="Back"><svg class="icon" aria-hidden="true"><use href="#icon-back"></use></svg></button>
           <span id="transferTitle">Transfer</span>
           <span class="transfer-status" id="transferStatus">pending</span>
         </div>
         <div class="transfer-card">
+          <div class="transfer-percent" id="transferPercent">0%</div>
           <div class="transfer-meta" id="transferMeta">Preparing...</div>
           <div class="progress-bar" id="transferProgressBar">
             <div class="progress-fill" id="transferProgressFill" style="width:0%"></div>
@@ -245,30 +257,17 @@
       </div>
 
       <div id="view-settings" class="view">
-        <div class="section-header" style="font-size: 1.5rem; margin-bottom: 30px;" data-i18n="settings">Settings</div>
+        <div class="section-header settings-heading" data-i18n="settings">Settings</div>
+        <div class="settings-list">
 
-        <div class="settings-group">
-          <div class="settings-title" data-i18n="server_info">Server Info</div>
-          <div class="info-block">
-            <div class="info-line"><span data-i18n="name">Name</span><span id="infoServer">—</span></div>
-            <div class="info-line"><span data-i18n="protocol">Protocol</span><span id="infoProtocol">—</span></div>
-            <div class="info-line"><span data-i18n="network">Network</span><span id="infoNetwork">—</span></div>
-            <div class="info-line"><span data-i18n="version">Version</span><span id="infoVersion">—</span></div>
-            <div class="info-line"><span data-i18n="fingerprint">Fingerprint</span><span id="infoFingerprint">—</span></div>
-          </div>
-          <div class="setting-row">
-            <div class="setting-info">
-              <span class="setting-label" data-i18n="firewall_help">Firewall / Port Access</span>
-              <span class="setting-desc" data-i18n="firewall_desc">If other devices can’t connect, open the port in your OS firewall.</span>
-            </div>
-            <button class="btn-action" id="firewallHelpBtn" data-i18n="open">Open</button>
-          </div>
-        </div>
-
-        <div class="settings-group">
-          <div class="settings-title" data-i18n="receive">Receive</div>
-
-          <div class="setting-row">
+        <details class="settings-group" name="settings">
+          <summary>
+            <span class="settings-icon"><svg class="icon" aria-hidden="true"><use href="#icon-download"></use></svg></span>
+            <span class="settings-title" data-i18n="receiving">Receiving</span>
+            <span class="settings-sub" data-i18n="receiving_hint">Where files go</span>
+          </summary>
+          <div class="settings-body">
+          <div class="setting-row browser-only">
             <div class="setting-info">
               <span class="setting-label" data-i18n="auto_save">Auto-save on receive</span>
               <span class="setting-desc" data-i18n="auto_save_desc">Automatically download incoming files</span>
@@ -278,7 +277,6 @@
               <span class="toggle-slider"></span>
             </label>
           </div>
-
           <div class="setting-row">
             <div class="setting-info">
               <span class="setting-label" data-i18n="save_dir">Save Directory</span>
@@ -286,45 +284,6 @@
             </div>
             <button class="btn-action" id="setChangeDirBtn" data-i18n="change">Change</button>
           </div>
-        </div>
-
-        <div class="settings-group">
-          <div class="settings-title" data-i18n="transfer_controls">Transfer Controls</div>
-
-          <div class="setting-row">
-            <div class="setting-info">
-              <span class="setting-label" data-i18n="auto_accept">Auto-accept transfers</span>
-              <span class="setting-desc" data-i18n="auto_accept_desc">Automatically accept incoming requests</span>
-            </div>
-            <label class="toggle-label">
-              <input type="checkbox" id="setToggleAutoAccept" class="toggle-input">
-              <span class="toggle-slider"></span>
-            </label>
-          </div>
-
-          <div class="setting-row">
-            <div class="setting-info">
-              <span class="setting-label" data-i18n="pin_protect">PIN protected transfers</span>
-              <span class="setting-desc" data-i18n="pin_protect_desc">Require a PIN before accepting</span>
-            </div>
-            <label class="toggle-label">
-              <input type="checkbox" id="setTogglePin" class="toggle-input">
-              <span class="toggle-slider"></span>
-            </label>
-          </div>
-
-          <div class="setting-row">
-            <div class="setting-info">
-              <span class="setting-label" data-i18n="pin_code">PIN code</span>
-              <span class="setting-desc" data-i18n="pin_code_desc">Used to accept transfers</span>
-            </div>
-            <input type="password" id="setPinInput" class="select-input" placeholder="1234" maxlength="8">
-          </div>
-        </div>
-
-        <div class="settings-group">
-          <div class="settings-title" data-i18n="media_gallery">Media Gallery</div>
-
           <div class="setting-row">
             <div class="setting-info">
               <span class="setting-label" data-i18n="save_media">Save media to gallery</span>
@@ -335,7 +294,6 @@
               <span class="toggle-slider"></span>
             </label>
           </div>
-
           <div class="setting-row">
             <div class="setting-info">
               <span class="setting-label" data-i18n="gallery_folder">Gallery folder</span>
@@ -343,60 +301,51 @@
             </div>
             <button class="btn-action" id="setMediaDirBtn" data-i18n="change">Change</button>
           </div>
-        </div>
-
-        <div class="settings-group">
-          <div class="settings-title" data-i18n="network_transfer">Network & Transfer</div>
-
-          <div class="setting-row">
-            <div class="setting-info">
-              <span class="setting-label" data-i18n="protocol">Protocol</span>
-              <span class="setting-desc" data-i18n="protocol_desc">Encryption layer for file transfer</span>
-            </div>
-            <select id="setProtocolSelect" class="select-input">
-              <option value="https">HTTPS</option>
-              <option value="http">HTTP</option>
-            </select>
           </div>
-
+        </details>
+        <details class="settings-group" name="settings">
+          <summary>
+            <span class="settings-icon"><svg class="icon" aria-hidden="true"><use href="#icon-shield"></use></svg></span>
+            <span class="settings-title" data-i18n="security">Security</span>
+            <span class="settings-sub" data-i18n="security_hint">Who can send to you</span>
+          </summary>
+          <div class="settings-body">
           <div class="setting-row">
             <div class="setting-info">
-              <span class="setting-label" data-i18n="chunk_size">Chunk Size</span>
-              <span class="setting-desc" data-i18n="chunk_desc">Larger sizes are better for big files</span>
-            </div>
-            <select id="setChunkSelect" class="select-input">
-              <option value="1">1 MB</option>
-              <option value="2">2 MB</option>
-              <option value="4">4 MB</option>
-              <option value="8">8 MB</option>
-            </select>
-          </div>
-
-          <div class="setting-row">
-            <div class="setting-info">
-              <span class="setting-label" data-i18n="compress">Compress transfers</span>
-              <span class="setting-desc" data-i18n="compress_desc">Gzip compression for text/code</span>
+              <span class="setting-label" data-i18n="auto_accept">Auto-accept transfers</span>
+              <span class="setting-desc" data-i18n="auto_accept_desc">Automatically accept incoming requests</span>
             </div>
             <label class="toggle-label">
-              <input type="checkbox" id="setToggleComp" class="toggle-input">
+              <input type="checkbox" id="setToggleAutoAccept" class="toggle-input">
               <span class="toggle-slider"></span>
             </label>
           </div>
-
           <div class="setting-row">
             <div class="setting-info">
-              <span class="setting-label" data-i18n="e2e">AES-256-GCM Encryption</span>
-              <span class="setting-desc" data-i18n="e2e_desc">Extra E2E encryption layer</span>
+              <span class="setting-label" data-i18n="pin_protect">PIN protected transfers</span>
+              <span class="setting-desc" data-i18n="pin_protect_desc">Require a PIN before accepting</span>
             </div>
             <label class="toggle-label">
-              <input type="checkbox" id="setToggleE2E" class="toggle-input">
+              <input type="checkbox" id="setTogglePin" class="toggle-input">
               <span class="toggle-slider"></span>
             </label>
           </div>
-        </div>
-
-        <div class="settings-group">
-          <div class="settings-title" data-i18n="appearance">Appearance</div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-label" data-i18n="pin_code">PIN code</span>
+              <span class="setting-desc" data-i18n="pin_code_desc">Used to accept transfers</span>
+            </div>
+            <input type="password" id="setPinInput" class="select-input" placeholder="1234" maxlength="8">
+          </div>
+          </div>
+        </details>
+        <details class="settings-group" name="settings">
+          <summary>
+            <span class="settings-icon"><svg class="icon" aria-hidden="true"><use href="#icon-palette"></use></svg></span>
+            <span class="settings-title" data-i18n="appearance">Appearance</span>
+            <span class="settings-sub" data-i18n="appearance_hint">Theme and language</span>
+          </summary>
+          <div class="settings-body">
           <div class="setting-row">
             <div class="setting-info">
               <span class="setting-label" data-i18n="theme">Theme</span>
@@ -414,10 +363,6 @@
               <option value="amber">Amber</option>
             </select>
           </div>
-        </div>
-
-        <div class="settings-group">
-          <div class="settings-title" data-i18n="language">Language</div>
           <div class="setting-row">
             <div class="setting-info">
               <span class="setting-label" data-i18n="language_label">App Language</span>
@@ -438,10 +383,60 @@
               <option value="id">Bahasa Indonesia</option>
             </select>
           </div>
-        </div>
-
-        <div class="settings-group">
-          <div class="settings-title" data-i18n="server_settings">Server Settings</div>
+          </div>
+        </details>
+        <details class="settings-group" name="settings">
+          <summary>
+            <span class="settings-icon"><svg class="icon" aria-hidden="true"><use href="#icon-desktop"></use></svg></span>
+            <span class="settings-title" data-i18n="about">This device</span>
+            <span class="settings-sub" data-i18n="about_hint">Address and connection help</span>
+          </summary>
+          <div class="settings-body">
+          <div class="info-block">
+            <div class="info-line"><span data-i18n="name">Name</span><span id="infoServer">—</span></div>
+            <div class="info-line"><span data-i18n="protocol">Protocol</span><span id="infoProtocol">—</span></div>
+            <div class="info-line"><span data-i18n="network">Network</span><span id="infoNetwork">—</span></div>
+            <div class="info-line"><span data-i18n="version">Version</span><span id="infoVersion">—</span></div>
+            <div class="info-line"><span data-i18n="fingerprint">Fingerprint</span><span id="infoFingerprint">—</span></div>
+            <div class="info-line"><span>Device code</span><span id="infoCode">—</span></div>
+          </div>
+          <div class="host-only" id="savedDevices"></div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-label" data-i18n="firewall_help">Firewall / Port Access</span>
+              <span class="setting-desc" data-i18n="firewall_desc">If other devices can’t connect, open the port in your OS firewall.</span>
+            </div>
+            <button class="btn-action" id="firewallHelpBtn" data-i18n="open">Open</button>
+          </div>
+          </div>
+        </details>
+        <details class="settings-group" name="settings">
+          <summary>
+            <span class="settings-icon"><svg class="icon" aria-hidden="true"><use href="#icon-cog"></use></svg></span>
+            <span class="settings-title" data-i18n="advanced">Advanced</span>
+            <span class="settings-sub" data-i18n="advanced_hint">Usually no need to change</span>
+          </summary>
+          <div class="settings-body">
+          <div class="setting-row admin-only">
+            <div class="setting-info">
+              <span class="setting-label" data-i18n="protocol">Protocol</span>
+              <span class="setting-desc" data-i18n="protocol_desc">Encryption layer for file transfer</span>
+            </div>
+            <select id="setProtocolSelect" class="select-input">
+              <option value="https">HTTPS</option>
+              <option value="http">HTTP</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-label" data-i18n="compress">Compress transfers</span>
+              <span class="setting-desc" data-i18n="compress_desc">For text and code on slow networks only; slower on fast Wi-Fi</span>
+            </div>
+            <label class="toggle-label">
+              <input type="checkbox" id="setToggleComp" class="toggle-input">
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
           <div class="setting-row">
             <div class="setting-info">
               <span class="setting-label" data-i18n="server_port">Port</span>
@@ -468,6 +463,8 @@
             </div>
             <button class="btn-action" id="applyServerSettingsBtn" data-i18n="apply">Apply</button>
           </div>
+          </div>
+        </details>
         </div>
       </div>
     </main>
@@ -499,6 +496,7 @@
       <div class="modal-desc" id="modalSender">from Unknown</div>
 
       <div class="modal-details" id="modalBody"></div>
+      <label class="trust-row" id="trustRow" style="display:none"><input type="checkbox" id="trustCheck"> The code matches the sender's: trust this device</label>
       <div class="modal-details" id="pinBlock" style="display:none">
         <div class="modal-row"><span data-i18n="pin_code">PIN code</span><span></span></div>
         <input type="password" id="pinInput" class="select-input" placeholder="1234" maxlength="8">

@@ -2,6 +2,62 @@
 
 All notable changes to SparkX are documented in this file.
 
+## [0.4.0] - 2026-12-23
+
+### Added
+
+- **Android app** that runs SparkX on the phone and saves received files to `Downloads/SparkX`.
+- **Desktop window**, `sparkx gui`: GTK/WebKit on Linux, an Edge or Chrome app window on Windows.
+- **Device-to-device transfers** between SparkX installs, with an accept prompt on the receiver.
+- **Hotspot support** for phone-to-phone and phone-to-computer transfers.
+- **`sparkx send --compress`** and a matching "Compress transfers" setting.
+- **Save folder** and gallery folder choice on the host, remembered between runs.
+- **Packaging**: `make package-deb`, `-rpm`, `-linux`, `-windows`, `-macos`, `-android` and `-all`; a desktop menu entry and app icon.
+- [docs/CLI.md](docs/CLI.md): every command with examples.
+- **Device identity:** each device has a code; check it once to trust the device. Its key is then required on every request, and `sparkx send --code` refuses any other.
+- **Add by address**, for networks where discovery fails.
+- **QR code** of the address other devices open.
+- **`sparkx tui`**, a terminal interface.
+- **Smaller Android APK** (11 MB): phone processors only, stripped and compressed.
+- **Android background service** with a notification, so transfers continue when you switch apps.
+- **Homebrew formula** (`make package-homebrew`) and an MIT `LICENSE` file.
+
+### Changed
+
+- `make` now puts binaries in `bin/` and packages in `dist/`.
+- `sparkx send` waits for the receiver to accept, and reports the bytes the receiver has stored.
+- `sparkx receive` saves incoming transfers without a prompt.
+- Received files go straight to their destination (`Downloads/SparkX` by default) instead of a staging folder first.
+- Files for this device no longer show as done before they are saved.
+- Many small files are saved in parallel, which is much faster.
+- Auto-accept now only applies to trusted devices.
+- The write buffer adapts to the speed of the storage, replacing the "Chunk Size" setting, which had no effect.
+- Web UI: settings on one page per entry, a full transfer screen with per-file progress, history cards, larger radar and buttons, animations.
+
+### Fixed
+
+- Devices did not find each other over a phone hotspot.
+- The shared address could be a mobile-data, VM or VPN address, and did not update when the network changed.
+- Two phones with the same name ignored each other.
+- A text sent from the command line showed no prompt and blocked later requests.
+- Android's Back button closed the app from any page.
+- Copying text on Android.
+
+### Security
+
+- Other websites can no longer call SparkX from your browser (origin and host checks, content security policy).
+- Removed the older file and text API, through which anyone on the network could write files.
+- Settings, app downloads and guest management only work on the host itself.
+- Only the intended receiver can accept or reject a transfer.
+- File names and sizes are validated.
+- Updated Go toolchain and libraries to fix known vulnerabilities.
+
+### Removed
+
+- Unused code: chunked and resumable transfers, QUIC, the old trust store and AES code, and the older `/send`, `/text`, `/receive`, `/accept`, `/transfer/*` API and `POST /peers`.
+- `--chunk-size` and `SPARKX_CHUNK_SIZE`.
+- The "AES-256-GCM Encryption" switch. It did not encrypt anything. Transfers are protected by TLS.
+
 ## [0.3.0] - 2026-02-24
 
 ### Added
@@ -80,8 +136,7 @@ All notable changes to SparkX are documented in this file.
 
 ## Release Process
 
-1. Update this CHANGELOG.
-2. Run `make test` to ensure all tests pass.
-3. Tag the release: `git tag v0.2.0`
-4. Cross-compile: `make cross`
-5. (Optional) Package: `make package`
+1. Update this CHANGELOG and `VERSION` in the Makefile, and `versionName`/`versionCode` in `android/app/build.gradle.kts`.
+2. Run `make test`.
+3. Run `make package-all`.
+4. Tag the release: `git tag v0.4.0`.

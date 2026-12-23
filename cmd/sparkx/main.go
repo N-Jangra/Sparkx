@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
+	"log"
 	"log/slog"
 	"net"
 	"os"
@@ -16,17 +18,24 @@ import (
 
 	"github.com/estra/sparkx/internal/config"
 	"github.com/estra/sparkx/internal/discovery"
+	"github.com/estra/sparkx/internal/identity"
 	"github.com/estra/sparkx/internal/logging"
+	"github.com/estra/sparkx/internal/netaddr"
 	"github.com/estra/sparkx/internal/server"
-	"github.com/estra/sparkx/internal/transfer"
 	"github.com/estra/sparkx/internal/web"
 )
 
 func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case "gui":
+			runGUI(os.Args[2:])
+			return
 		case "send":
 			runSend(os.Args[2:])
+			return
+		case "tui":
+			runTUI(os.Args[2:])
 			return
 		case "receive":
 			runReceive(os.Args[2:])
@@ -40,14 +49,28 @@ func main() {
 	runServer(os.Args[1:])
 }
 
-func runServer(args []string) {
+// serverOptions adjusts how the server runs for the receive and gui modes.
+type serverOptions struct {
+	autoAccept bool             // save incoming transfers without a prompt
+	quiet      bool             // no banner or log output; the terminal is in use
+	onReady    func(url string) // runs alongside the server; returning stops it
+}
+
+func runServer(args []string) { serve(args, serverOptions{}) }
+
+func serve(args []string, opts serverOptions) {
 	cfg, err := config.Load(args)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "config error: %v\n", err)
 		os.Exit(1)
 	}
 
+	cfg.PlainLoopback = plainLoopback
 	logger := logging.New(cfg)
+	if opts.quiet && !cfg.Debug {
+		logger = slog.New(slog.DiscardHandler)
+		log.SetOutput(io.Discard) // net/http and zeroconf log directly
+	}
 	slog.SetDefault(logger)
 
 	if cfg.Debug {
@@ -55,18 +78,32 @@ func runServer(args []string) {
 			"loaded config",
 			"port", cfg.Port,
 			"device_name", cfg.DeviceName,
-			"chunk_size", cfg.ChunkSize,
 			"debug", cfg.Debug,
 			"log_format", cfg.LogFormat,
 		)
 	}
 
-	localPeerID := fmt.Sprintf("%s-%d", cfg.DeviceName, cfg.Port)
-	if host, err := os.Hostname(); err == nil && host != "" {
-		localPeerID = fmt.Sprintf("%s-%d", host, cfg.Port)
+	stateDir := filepath.Join(os.TempDir(), "sparkx")
+	if home, err := os.UserHomeDir(); err == nil {
+		stateDir = filepath.Join(home, ".sparkx")
 	}
+	// The port keeps two instances on one computer apart.
+	localPeerID := fmt.Sprintf("%s-%d", discovery.DeviceID(stateDir), cfg.Port)
 
 	peerRegistry := discovery.NewRegistry()
+	cfg.DeviceID = localPeerID
+	// Loaded before the server starts so that discovery can announce it.
+	own, err := server.LoadIdentity(cfg.CertDir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "certificate error: %v\n", err)
+		os.Exit(1)
+	}
+	fingerprint := identity.Of(own)
+	if cfg.NoTLS {
+		fingerprint = ""
+	}
+	trust := identity.NewStore(filepath.Join(stateDir, "known-devices.json"))
+	manual := discovery.NewManual(filepath.Join(stateDir, "added-devices.json"), localPeerID, peerRegistry.Add)
 	srv := server.New(cfg, logger, peerRegistry)
 
 	tunnelURL := buildTunnelURL(cfg.Port, cfg.NoTLS)
@@ -76,49 +113,74 @@ func runServer(args []string) {
 		var peers []web.PeerInfo
 		for _, p := range peerRegistry.List() {
 			peers = append(peers, web.PeerInfo{
-				ID:     p.ID,
-				Name:   p.Name,
-				IP:     p.IP,
-				Port:   p.Port,
-				Kind:   "sparkx",
-				Online: true,
+				ID:          p.ID,
+				Name:        p.Name,
+				IP:          p.IP,
+				Port:        p.Port,
+				Kind:        "sparkx",
+				Online:      true,
+				URL:         p.URL,
+				Fingerprint: p.Fingerprint,
+				Address:     p.Address,
 			})
 		}
 		return peers
 	}
 
 	hub := web.NewHub(logger, cfg.DeviceName, tunnelURL, getPeers)
+	hub.TunnelURLFunc = func() string { return buildTunnelURL(cfg.Port, cfg.NoTLS) }
 
-	receiveDir := cfg.ReceiveDir
-	if receiveDir == "" {
-		if home, err := os.UserHomeDir(); err == nil {
-			receiveDir = filepath.Join(home, ".sparkx", "web-transfers")
-		} else {
-			receiveDir = "/tmp/sparkx-web-transfers"
-		}
+	// Staging area for files waiting to be downloaded by remote browsers.
+	receiveDir := filepath.Join(os.TempDir(), "sparkx-web-transfers")
+	if home, err := os.UserHomeDir(); err == nil {
+		receiveDir = filepath.Join(home, ".sparkx", "web-transfers")
 	}
 	if abs, err := filepath.Abs(receiveDir); err == nil {
 		receiveDir = abs
 	}
 
 	hub.ServerInfo = web.ServerInfoData{
-		DeviceName:  cfg.DeviceName,
-		Version:     server.Version,
-		Fingerprint: srv.Fingerprint(),
-		TLSEnabled:  !cfg.NoTLS,
-		QUICEnabled: false,
-		Port:        cfg.Port,
-		ReceivePath: receiveDir,
+		DeviceName:          cfg.DeviceName,
+		Version:             server.Version,
+		Fingerprint:         srv.Fingerprint(),
+		TLSEnabled:          !cfg.NoTLS,
+		Port:                cfg.Port,
+		ReceivePath:         receiveDir,
 		DiscoveryTimeoutSec: cfg.DiscoveryTimeoutSec,
 	}
 	go hub.Run()
 
-	restartTLS := makeRestartTLSFunc(args, logger)
-	restartServer := makeRestartServerFunc(args, logger)
+	restartTLS := makeRestartTLSFunc(os.Args[1:], logger)
+	restartServer := makeRestartServerFunc(os.Args[1:], logger)
 	webHandler := web.NewHandler(hub, logger, receiveDir, restartTLS, restartServer)
+	// Files sent to this machine are written straight to the save folder.
+	saveDir := cfg.ReceiveDir
+	if saveDir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			home = os.TempDir()
+		}
+		saveDir = filepath.Join(home, "Downloads", "SparkX")
+	}
+	if abs, err := filepath.Abs(saveDir); err == nil {
+		saveDir = abs
+	}
+	folders := web.NewSwitchableDirSink(saveDir)
+	// An explicit folder on the command line wins over the remembered one.
+	if home, err := os.UserHomeDir(); err == nil && !hasFlag(args, "receive-dir", "save-dir") {
+		folders.Persist(filepath.Join(home, ".sparkx", "folders.json"))
+	}
+	webHandler.SetSink(folders, folders.Settings().Dir)
+	webHandler.SetAutoAccept(opts.autoAccept)
+	webHandler.SetIdentity(own, trust, manual)
 	webHandler.Register(srv.Mux())
 
-	announcer := discovery.NewAnnouncer(cfg.DeviceName, localPeerID, cfg.Port)
+	protocol := "https"
+	if cfg.NoTLS {
+		protocol = "http"
+	}
+	announcer := discovery.NewAnnouncerWithProtocol(cfg.DeviceName, localPeerID, cfg.Port, protocol)
+	announcer.Fingerprint = fingerprint
 	browser := discovery.NewBrowser()
 
 	go func() {
@@ -146,6 +208,7 @@ func runServer(args []string) {
 		interval = 2 * time.Second
 	}
 	go peerRegistry.StartCleanup(discoveryCtx, ttl, interval)
+	go manual.Run(discoveryCtx)
 
 	if err := announcer.Start(); err != nil {
 		logger.Warn("failed to start mDNS announcer", "error", err)
@@ -167,7 +230,8 @@ func runServer(args []string) {
 		logger.Info("mDNS browser started", "service", "_sparkx._tcp")
 	}
 
-	udpBroadcaster := discovery.NewUDPBroadcaster(localPeerID, cfg.DeviceName, cfg.Port, 0)
+	udpBroadcaster := discovery.NewUDPBroadcasterWithProtocol(localPeerID, cfg.DeviceName, cfg.Port, 0, protocol)
+	udpBroadcaster.Fingerprint = fingerprint
 	if err := udpBroadcaster.Start(discoveryCtx); err != nil {
 		logger.Warn("failed to start UDP broadcaster", "error", err)
 	} else {
@@ -175,30 +239,45 @@ func runServer(args []string) {
 	}
 
 	udpListener := discovery.NewUDPListener(0, localPeerID)
+	udpListener.SetReply(cfg.DeviceName, cfg.Port, protocol, fingerprint)
 	if err := udpListener.Start(discoveryCtx, onPeerDiscovered); err != nil {
 		logger.Warn("failed to start UDP listener", "error", err)
 	} else {
 		logger.Info("UDP listener started")
 	}
 
-	// Print startup banner.
-	fmt.Println()
-	fmt.Println("  ⚡ SparkX is running")
-	fmt.Println()
 	scheme := "https"
 	if cfg.NoTLS {
 		scheme = "http"
 	}
-	fmt.Printf("  Server:    %s://localhost:%d\n", scheme, cfg.Port)
-	fmt.Printf("  Tunnel:    %s\n", tunnelURL)
-	fmt.Printf("  Device:    %s\n", cfg.DeviceName)
-	fmt.Println()
-	fmt.Println("  Open the tunnel URL in any browser on your network to share files.")
-	fmt.Println("  Press Ctrl+C to stop.")
-	fmt.Println()
+
+	if !opts.quiet {
+		// Print startup banner.
+		fmt.Println()
+		fmt.Println("  ⚡ SparkX is running")
+		fmt.Println()
+		fmt.Printf("  Server:    %s://localhost:%d\n", scheme, cfg.Port)
+		fmt.Printf("  Tunnel:    %s\n", tunnelURL)
+		fmt.Printf("  Code:      %s\n", identity.Code(fingerprint))
+		fmt.Printf("  Device:    %s\n", cfg.DeviceName)
+		fmt.Println()
+		fmt.Println("  Open the tunnel URL in any browser on your network to share files.")
+		fmt.Println("  Press Ctrl+C to stop.")
+		fmt.Println()
+	}
 
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
+	if opts.onReady != nil {
+		go func() {
+			local := scheme
+			if plainLoopback {
+				local = "http"
+			}
+			opts.onReady(fmt.Sprintf("%s://127.0.0.1:%d/", local, cfg.Port))
+			sigs <- syscall.SIGTERM
+		}()
+	}
 	<-sigs
 
 	discoveryCancel()
@@ -211,6 +290,9 @@ func runServer(args []string) {
 		os.Exit(1)
 	}
 }
+
+// beforeRestart closes anything the restarted process will open again.
+var beforeRestart = func() {}
 
 func makeRestartTLSFunc(args []string, logger *slog.Logger) func(enable bool) error {
 	return func(enable bool) error {
@@ -235,6 +317,7 @@ func makeRestartTLSFunc(args []string, logger *slog.Logger) func(enable bool) er
 		execArgs := append([]string{exe}, newArgs...)
 		go func() {
 			time.Sleep(200 * time.Millisecond)
+			beforeRestart()
 			if err := syscall.Exec(exe, execArgs, os.Environ()); err != nil {
 				// Fallback for platforms without exec replacement
 				cmd := exec.Command(exe, newArgs...)
@@ -290,6 +373,7 @@ func makeRestartServerFunc(args []string, logger *slog.Logger) func(opts web.Res
 		execArgs := append([]string{exe}, newArgs...)
 		go func() {
 			time.Sleep(200 * time.Millisecond)
+			beforeRestart()
 			if err := syscall.Exec(exe, execArgs, os.Environ()); err != nil {
 				cmd := exec.Command(exe, newArgs...)
 				cmd.Stdout = os.Stdout
@@ -306,132 +390,14 @@ func makeRestartServerFunc(args []string, logger *slog.Logger) func(opts web.Res
 	}
 }
 
-func runSend(args []string) {
-	if len(args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: sparkx send <file|folder|--text \"message\"> <host:port|peer-id>")
-		os.Exit(1)
-	}
-
-	var isText bool
-	var filePath, text, target string
-
-	if args[0] == "--text" {
-		if len(args) < 3 {
-			fmt.Fprintln(os.Stderr, "usage: sparkx send --text \"message\" <host:port>")
-			os.Exit(1)
-		}
-		isText = true
-		text = args[1]
-		target = args[2]
-	} else {
-		filePath = args[0]
-		target = args[1]
-	}
-
-	host, port, err := parseTarget(target)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "invalid target %q: %v\n", target, err)
-		os.Exit(1)
-	}
-
-	client := transfer.NewClient()
-
-	if isText {
-		resp, err := client.SendText(host, port, text)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "send text failed: %v\n", err)
-			os.Exit(1)
-		}
-		fmt.Printf("Text sent. Transfer ID: %s\n", resp.ID)
-		return
-	}
-
-	info, err := os.Stat(filePath)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "cannot access %q: %v\n", filePath, err)
-		os.Exit(1)
-	}
-
-	if info.IsDir() {
-		sendFolder(client, host, port, filePath)
-	} else {
-		sendSingleFile(client, host, port, filePath)
-	}
-}
-
-func sendSingleFile(client *transfer.Client, host string, port int, filePath string) {
-	fmt.Printf("Sending %s to %s:%d ...\n", filepath.Base(filePath), host, port)
-	resp, err := client.SendFile(host, port, filePath, func(sent, total int64) {
-		pct := float64(sent) / float64(total) * 100
-		fmt.Printf("\r  %.1f%% (%d / %d bytes)", pct, sent, total)
-	})
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "\nsend failed: %v\n", err)
-		os.Exit(1)
-	}
-	fmt.Printf("\nFile sent. Transfer ID: %s\n", resp.ID)
-}
-
-func sendFolder(client *transfer.Client, host string, port int, dirPath string) {
-	var files []string
-	baseDir := filepath.Clean(dirPath)
-	err := filepath.Walk(baseDir, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		if !info.IsDir() {
-			files = append(files, path)
-		}
-		return nil
-	})
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "failed to scan folder: %v\n", err)
-		os.Exit(1)
-	}
-	if len(files) == 0 {
-		fmt.Fprintln(os.Stderr, "folder is empty, nothing to send")
-		os.Exit(1)
-	}
-
-	fmt.Printf("Sending folder %s (%d files) to %s:%d ...\n", filepath.Base(baseDir), len(files), host, port)
-	for i, f := range files {
-		rel, _ := filepath.Rel(filepath.Dir(baseDir), f)
-		fmt.Printf("\n[%d/%d] %s\n", i+1, len(files), rel)
-		_, err := client.SendFile(host, port, f, func(sent, total int64) {
-			pct := float64(sent) / float64(total) * 100
-			fmt.Printf("\r  %.1f%% (%d / %d bytes)", pct, sent, total)
-		})
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "\n  failed: %v\n", err)
-			continue
-		}
-		fmt.Println("\n  done")
-	}
-	fmt.Printf("\nFolder transfer complete. %d file(s) sent.\n", len(files))
-}
-
+// runReceive accepts everything sent to this machine, for headless hosts.
 func runReceive(args []string) {
-	saveDir := "./downloads"
-	for i := 0; i < len(args); i++ {
-		if args[i] == "--save-dir" && i+1 < len(args) {
-			saveDir = args[i+1]
-			i++
-		}
-	}
-
-	fmt.Printf("SparkX receiver mode. Files will be saved to: %s\n", saveDir)
-	fmt.Println("Starting server to receive transfers...")
-
 	serverArgs := make([]string, 0, len(args))
-	for i := 0; i < len(args); i++ {
-		if args[i] == "--save-dir" {
-			i++
-			continue
-		}
-		serverArgs = append(serverArgs, args[i])
+	for _, a := range args {
+		serverArgs = append(serverArgs, strings.Replace(a, "--save-dir", "--receive-dir", 1))
 	}
-
-	runServer(serverArgs)
+	fmt.Println("SparkX receiver mode: incoming transfers are accepted and saved without a prompt.")
+	serve(serverArgs, serverOptions{autoAccept: true})
 }
 
 func parseTarget(target string) (string, int, error) {
@@ -449,20 +415,27 @@ func parseTarget(target string) (string, int, error) {
 	return host, port, nil
 }
 
-// buildTunnelURL discovers the first non-loopback IPv4 address and builds the HTTPS URL.
+// buildTunnelURL is the address other devices on the local network can open.
 func buildTunnelURL(port int, noTLS bool) string {
 	scheme := "https"
 	if noTLS {
 		scheme = "http"
 	}
-	addrs, err := net.InterfaceAddrs()
-	if err != nil {
-		return fmt.Sprintf("%s://localhost:%d", scheme, port)
+	ip := netaddr.Best()
+	if ip == "" {
+		ip = "localhost"
 	}
-	for _, addr := range addrs {
-		if ipNet, ok := addr.(*net.IPNet); ok && !ipNet.IP.IsLoopback() && ipNet.IP.To4() != nil {
-			return fmt.Sprintf("%s://%s:%d", scheme, ipNet.IP.String(), port)
+	return fmt.Sprintf("%s://%s:%d", scheme, ip, port)
+}
+
+func hasFlag(args []string, names ...string) bool {
+	for _, a := range args {
+		a = strings.TrimLeft(a, "-")
+		for _, n := range names {
+			if a == n || strings.HasPrefix(a, n+"=") {
+				return true
+			}
 		}
 	}
-	return fmt.Sprintf("%s://localhost:%d", scheme, port)
+	return false
 }

@@ -17,9 +17,6 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.Port != defaultPort {
 		t.Errorf("Port = %d, want %d", cfg.Port, defaultPort)
 	}
-	if cfg.ChunkSize != defaultChunkSize {
-		t.Errorf("ChunkSize = %d, want %d", cfg.ChunkSize, defaultChunkSize)
-	}
 	if cfg.LogFormat != defaultLogFormat {
 		t.Errorf("LogFormat = %q, want %q", cfg.LogFormat, defaultLogFormat)
 	}
@@ -41,7 +38,6 @@ func TestLoadCLIFlags(t *testing.T) {
 	args := []string{
 		"--port", "9090",
 		"--device-name", "TestBox",
-		"--chunk-size", "4194304",
 		"--debug",
 		"--log-format", "json",
 		"--no-tls",
@@ -55,9 +51,6 @@ func TestLoadCLIFlags(t *testing.T) {
 	}
 	if cfg.DeviceName != "TestBox" {
 		t.Errorf("DeviceName = %q, want TestBox", cfg.DeviceName)
-	}
-	if cfg.ChunkSize != 4194304 {
-		t.Errorf("ChunkSize = %d, want 4194304", cfg.ChunkSize)
 	}
 	if !cfg.Debug {
 		t.Error("Debug should be true")
@@ -76,7 +69,6 @@ func TestLoadEnvVars(t *testing.T) {
 	os.Clearenv()
 	t.Setenv("SPARKX_PORT", "8080")
 	t.Setenv("SPARKX_DEVICE_NAME", "EnvDevice")
-	t.Setenv("SPARKX_CHUNK_SIZE", "1048576")
 	t.Setenv("SPARKX_DEBUG", "true")
 	t.Setenv("SPARKX_LOG_FORMAT", "json")
 
@@ -89,9 +81,6 @@ func TestLoadEnvVars(t *testing.T) {
 	}
 	if cfg.DeviceName != "EnvDevice" {
 		t.Errorf("DeviceName = %q, want EnvDevice", cfg.DeviceName)
-	}
-	if cfg.ChunkSize != 1048576 {
-		t.Errorf("ChunkSize = %d, want 1048576", cfg.ChunkSize)
 	}
 	if !cfg.Debug {
 		t.Error("Debug should be true from env")
@@ -122,7 +111,6 @@ func TestEnvInvalidValues(t *testing.T) {
 	os.Clearenv()
 	t.Setenv("SPARKX_PORT", "not-a-number")
 	t.Setenv("SPARKX_DEBUG", "not-a-bool")
-	t.Setenv("SPARKX_CHUNK_SIZE", "xyz")
 
 	cfg, err := Load(nil)
 	if err != nil {
@@ -133,9 +121,6 @@ func TestEnvInvalidValues(t *testing.T) {
 	}
 	if cfg.Debug {
 		t.Error("invalid env debug should fall back to false")
-	}
-	if cfg.ChunkSize != defaultChunkSize {
-		t.Errorf("invalid env chunk size should fall back to default, got %d", cfg.ChunkSize)
 	}
 }
 
@@ -152,8 +137,6 @@ func TestValidation(t *testing.T) {
 		{"port negative", []string{"--port", "-1"}, "invalid port"},
 		{"port too high", []string{"--port", "70000"}, "invalid port"},
 		{"empty device name", []string{"--device-name", ""}, "device name must not be empty"},
-		{"chunk size zero", []string{"--chunk-size", "0"}, "invalid chunk size"},
-		{"chunk size negative", []string{"--chunk-size", "-100"}, "invalid chunk size"},
 		{"bad log format", []string{"--log-format", "xml"}, "invalid log format"},
 	}
 	for _, tt := range tests {
@@ -230,7 +213,6 @@ func TestConfigStruct(t *testing.T) {
 	cfg := Config{
 		Port:       8080,
 		DeviceName: "Test",
-		ChunkSize:  1024,
 		Debug:      true,
 		LogFormat:  "json",
 		NoTLS:      true,

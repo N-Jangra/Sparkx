@@ -4,7 +4,6 @@ package config
 type Config struct {
 	Port       int
 	DeviceName string
-	ChunkSize  int
 	Debug      bool
 	LogFormat  string
 	NoTLS      bool
@@ -12,4 +11,11 @@ type Config struct {
 	DiscoveryTimeoutSec int
 	// ReceiveDir is where the server saves received files (web uploads). Empty = default ~/.sparkx/web-transfers.
 	ReceiveDir string
+	// PlainLoopback serves TLS to the network but also accepts plain HTTP from
+	// this machine, for an embedded WebView that cannot trust our certificate.
+	PlainLoopback bool
+	// DeviceID is reported by /info, so devices added by address are recognised.
+	DeviceID string
+	// CertDir holds the TLS certificate. Empty = ~/.sparkx.
+	CertDir string
 }

@@ -32,11 +32,9 @@ const fmtSpeed = (bps) => {
   return (bps / 1048576).toFixed(1) + ' MB/s';
 };
 
-const escapeHTML = (str) => {
-  const d = document.createElement('div');
-  d.textContent = str || '';
-  return d.innerHTML;
-};
+// Safe in both element content and quoted attributes.
+const escapeHTML = (str) => String(str ?? '').replace(/[&<>"']/g,
+  c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const getFileIcon = (name) => {
   const ext = (name || '').split('.').pop().toLowerCase();
@@ -58,13 +56,13 @@ class SparkXApp {
     this.tunnelURL = '';
     this.peers = [];
     this.transfers = new Map();
-    this.pendingRequest = null;
+    this.pendingRequests = new Map();
+    this.activeRequestID = null;
     this.pendingFiles = new Map();
     this.uploadXHR = new Map();
     this.reconnectDelay = 1000;
     this.currentTransferId = null;
     this.sendStep = 'files';
-    this.radarPositions = new Map();
     this.lang = localStorage.getItem('sparkx_lang') || 'en';
     this.theme = localStorage.getItem('sparkx_theme') || 'default';
 
@@ -86,14 +84,14 @@ class SparkXApp {
     this.settings = {
       protocol: localStorage.getItem('sparkx_protocol') || 'https',
       compression: localStorage.getItem('sparkx_compression') === 'true',
-      chunkSize: parseInt(localStorage.getItem('sparkx_chunksize') || '2', 10),
-      e2e: localStorage.getItem('sparkx_e2e') === 'true',
     };
+    this.isAndroidApp = !!window.Android;
 
     this.userName = localStorage.getItem('sparkx_username') || this.generateName();
     localStorage.setItem('sparkx_username', this.userName);
 
     this.initDOM();
+    this.configurePlatform();
     this.initEvents();
     this.fetchServerInfo();
     this.connect();
@@ -103,6 +101,18 @@ class SparkXApp {
     const adj = ['Swift','Bright','Silent','Cosmic','Neon','Turbo','Mystic','Solar','Nova','Lunar','Frost','Zen','Echo','Spark'];
     const ani = ['Fox','Hawk','Wolf','Panda','Tiger','Eagle','Otter','Raven','Bear','Dolphin','Owl','Crane'];
     return adj[Math.floor(Math.random() * adj.length)] + ' ' + ani[Math.floor(Math.random() * ani.length)];
+  }
+
+  configurePlatform() {
+    if (!this.isAndroidApp) return;
+    window.Android.setMediaSave(this.mediaSave);
+    // Other devices always connect over HTTPS; this is not switchable.
+    this.settings.protocol = 'https';
+    localStorage.setItem('sparkx_protocol', 'https');
+    if (this.els.setProtocolSelect) {
+      this.els.setProtocolSelect.value = 'https';
+      this.els.setProtocolSelect.disabled = true;
+    }
   }
 
   initDOM() {
@@ -166,7 +176,6 @@ class SparkXApp {
       setSaveDirLabel: document.getElementById('setSaveDirLabel'),
       setChangeDirBtn: document.getElementById('setChangeDirBtn'),
       setToggleComp: document.getElementById('setToggleComp'),
-      setToggleE2E: document.getElementById('setToggleE2E'),
       setToggleAutoAccept: document.getElementById('setToggleAutoAccept'),
       setTogglePin: document.getElementById('setTogglePin'),
       setPinInput: document.getElementById('setPinInput'),
@@ -197,11 +206,11 @@ class SparkXApp {
       transferFiles: document.getElementById('transferFiles'),
       transferProgressBar: document.getElementById('transferProgressBar'),
       transferProgressFill: document.getElementById('transferProgressFill'),
+      transferPercent: document.getElementById('transferPercent'),
       transferCancelBtn: document.getElementById('transferCancelBtn'),
       transferPrimaryBtn: document.getElementById('transferPrimaryBtn')
       ,
       setProtocolSelect: document.getElementById('setProtocolSelect'),
-      setChunkSelect: document.getElementById('setChunkSelect'),
       themeSelect: document.getElementById('themeSelect'),
       languageSelect: document.getElementById('languageSelect')
     };
@@ -244,7 +253,12 @@ class SparkXApp {
     if (this.els.optMedia) this.els.optMedia.addEventListener('click', () => this.els.mediaInput.click());
     if (this.els.optApps) this.els.optApps.addEventListener('click', () => this.openAppsModal());
     if (this.els.optPaste) this.els.optPaste.addEventListener('click', () => this.handlePaste());
-    this.els.optFolder.addEventListener('click', () => this.els.folderInput.click());
+    this.els.optFolder.addEventListener('click', () => {
+      window.sparkxFolderPaths = null;
+      window.Android?.pickFolderNext();
+      window.webkit?.messageHandlers?.sparkxFolder?.postMessage(1);
+      this.els.folderInput.click();
+    });
     this.els.optText.addEventListener('click', () => {
       this.els.textComposeModal.style.display = 'flex';
       this.els.textInput.focus();
@@ -252,7 +266,15 @@ class SparkXApp {
 
     const bindInput = (el, isFolder) => {
       el.addEventListener('change', () => {
-        if (el.files.length > 0) this.stageFiles(el.files, isFolder);
+        if (el.files.length > 0) {
+          // The native pickers report folder-relative paths separately.
+          let paths = isFolder ? window.sparkxFolderPaths : null;
+          if (isFolder && this.isAndroidApp) paths = JSON.parse(window.Android.getFolderPaths());
+          if (paths && paths.length === el.files.length) {
+            Array.from(el.files).forEach((f, i) => { f._relativePath = paths[i]; });
+          }
+          this.stageFiles(el.files, isFolder);
+        }
         el.value = '';
       });
     };
@@ -289,6 +311,7 @@ class SparkXApp {
       this.els.firewallCloseBtn.addEventListener('click', () => this.closeFirewallHelp());
     }
 
+    document.getElementById('transferBackBtn').addEventListener('click', () => this.switchTab(this.prevTab || 'receive'));
     this.els.clearStagedBtn.addEventListener('click', () => this.clearStagedFiles());
     if (this.els.sendNextBtn) this.els.sendNextBtn.addEventListener('click', () => this.setSendStep('radar'));
     if (this.els.sendBackBtn) this.els.sendBackBtn.addEventListener('click', () => this.setSendStep('files'));
@@ -323,6 +346,8 @@ class SparkXApp {
       this.els.setToggleMediaSave.addEventListener('change', (e) => {
         this.mediaSave = e.target.checked;
         localStorage.setItem('sparkx_media_save', this.mediaSave);
+        window.Android?.setMediaSave(this.mediaSave);
+        if (!this.isAndroidApp && this.localSaveDir) this.setHostFolders({ media_save: this.mediaSave });
       });
     }
     if (this.els.setMediaDirBtn) {
@@ -374,19 +399,9 @@ class SparkXApp {
         this.applyLanguage(this.lang);
       });
     }
-    if (this.els.setChunkSelect) {
-      this.els.setChunkSelect.addEventListener('change', () => {
-        this.settings.chunkSize = parseInt(this.els.setChunkSelect.value, 10);
-        localStorage.setItem('sparkx_chunksize', this.els.setChunkSelect.value);
-      });
-    }
     this.els.setToggleComp.addEventListener('change', (e) => {
       this.settings.compression = e.target.checked;
       localStorage.setItem('sparkx_compression', this.settings.compression);
-    });
-    this.els.setToggleE2E.addEventListener('change', (e) => {
-      this.settings.e2e = e.target.checked;
-      localStorage.setItem('sparkx_e2e', this.settings.e2e);
     });
 
     document.getElementById('clearSendBtn').addEventListener('click', () => this.clearHistory('out'));
@@ -394,6 +409,14 @@ class SparkXApp {
     if (this.els.historyClearAll) this.els.historyClearAll.addEventListener('click', () => this.clearHistory('all'));
 
     this.els.btnAccept.addEventListener('click', () => this.respondTransfer(true));
+    document.getElementById('addDeviceForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const input = document.getElementById('addDeviceInput');
+      if (input.value.trim() && await this.deviceRequest('POST', { address: input.value.trim() })) {
+        input.value = '';
+        this.toast('Device added', 'success');
+      }
+    });
     this.els.btnReject.addEventListener('click', () => this.respondTransfer(false));
     if (this.els.transferCancelBtn) {
       this.els.transferCancelBtn.addEventListener('click', () => this.cancelTransfer(this.currentTransferId));
@@ -401,7 +424,7 @@ class SparkXApp {
     if (this.els.transferPrimaryBtn) {
       this.els.transferPrimaryBtn.addEventListener('click', () => {
         const t = this.transfers.get(this.currentTransferId);
-        if (!t || t.status !== 'complete') return;
+        if (!t || !['complete', 'rejected', 'failed'].includes(t.status)) return;
         if (t.direction === 'in') {
           this.switchTab('receive');
         } else {
@@ -414,12 +437,17 @@ class SparkXApp {
     if (this.els.tunnelCopyBtn) {
       this.els.tunnelCopyBtn.addEventListener('click', () => {
         if (!this.tunnelURL) return;
-        navigator.clipboard.writeText(this.tunnelURL).then(() => this.toast('Tunnel URL copied!', 'success'));
+        this.copyText(this.tunnelURL);
       });
     }
   }
 
   switchTab(tabId) {
+    // A transfer is a full screen of its own; remember where "back" goes.
+    const current = document.querySelector('.view.active')?.id.replace('view-', '');
+    if (tabId === 'transfer' && current && current !== 'transfer') this.prevTab = current;
+    document.body.classList.toggle('in-transfer', tabId === 'transfer');
+    if (tabId !== 'settings') document.querySelectorAll('#view-settings details').forEach(d => { d.open = false; });
     this.els.navItems.forEach(i => i.classList.toggle('active', i.dataset.tab === tabId));
     this.els.views.forEach(v => v.classList.toggle('active', v.id === `view-${tabId}`));
     if (this.els.bottomNav) {
@@ -502,14 +530,15 @@ class SparkXApp {
       ? `Folder: ${this.stagedFolderName}`
       : 'Selected files';
 
-    const previews = this.stagedFiles.map((f, idx) => `
+    const previews = this.stagedFiles.slice(0, 100).map((f, idx) => `
       <div class="staged-item">
         <svg class="icon staged-item-icon" aria-hidden="true"><use href="#icon-${getFileIcon(f.name)}"></use></svg>
         <span class="staged-item-name">${escapeHTML(f.name)}</span>
         <span class="staged-item-size">${fmtSize(f.size)}</span>
         <button class="staged-remove" data-staged-remove="${idx}">&times;</button>
       </div>`).join('');
-    this.els.stagedList.innerHTML = previews;
+    const hidden = this.stagedFiles.length - 100;
+    this.els.stagedList.innerHTML = previews + (hidden > 0 ? `<div class="empty-state">+ ${hidden} more files</div>` : '');
     this.els.stagedList.querySelectorAll('[data-staged-remove]').forEach(btn => {
       btn.addEventListener('click', () => {
         const idx = btn.getAttribute('data-staged-remove');
@@ -533,6 +562,41 @@ class SparkXApp {
     this.renderStagedArea();
   }
 
+  // Android's Back button: close or go up one level. False means we are home.
+  goBack() {
+    if (this.els.firewallOverlay && !this.els.firewallOverlay.classList.contains('hidden')) {
+      this.els.firewallOverlay.classList.add('hidden');
+      return true;
+    }
+    if (this.els.appsModal && !this.els.appsModal.classList.contains('hidden')) {
+      this.closeAppsModal();
+      return true;
+    }
+    if (this.els.textComposeModal?.style.display === 'flex') {
+      this.els.textComposeModal.style.display = 'none';
+      return true;
+    }
+    const view = document.querySelector('.view.active')?.id.replace('view-', '');
+    const page = document.querySelector('#view-settings details[open]');
+    if (view === 'settings' && page) {
+      page.open = false;
+      return true;
+    }
+    if (view === 'transfer') {
+      this.switchTab(this.prevTab || 'receive');
+      return true;
+    }
+    if (view === 'send' && this.sendStep === 'radar') {
+      this.setSendStep('files');
+      return true;
+    }
+    if (view !== 'receive') {
+      this.switchTab('receive');
+      return true;
+    }
+    return false;
+  }
+
   setSendStep(step) {
     this.sendStep = step;
     if (this.els.sendStepFiles) this.els.sendStepFiles.classList.toggle('hidden', step !== 'files');
@@ -541,6 +605,11 @@ class SparkXApp {
   }
 
   async handlePaste() {
+    if (window.Android?.readClipboard) {
+      const text = window.Android.readClipboard();
+      if (text) return this.stageText(text);
+      return this.toast('Clipboard is empty', 'warning');
+    }
     if (navigator.clipboard && navigator.clipboard.read) {
       try {
         const items = await navigator.clipboard.read();
@@ -593,7 +662,7 @@ class SparkXApp {
       }
       this.els.appsList.innerHTML = this.appsCache.map(a => `
         <label class="app-row">
-          <input class="app-check" type="checkbox" data-app-id="${a.id}">
+          <input class="app-check" type="checkbox" data-app-id="${escapeHTML(a.id)}">
           <div class="app-info">
             <div class="app-name">${escapeHTML(a.name)}</div>
             <div class="app-meta">${escapeHTML(a.version || '')} ${a.version ? '•' : ''} ${escapeHTML(a.platform || '')} • ${fmtSize(a.size || 0)}</div>
@@ -622,7 +691,7 @@ class SparkXApp {
   renderFirewallHelp() {
     if (!this.els.firewallIntro || !this.els.firewallSteps) return;
     const port = (this.serverInfo && this.serverInfo.port) ? this.serverInfo.port : (location.port || (location.protocol === 'https:' ? 443 : 80));
-    const host = location.hostname || 'this device';
+    const host = this.tunnelURL ? new URL(this.tunnelURL).hostname : (location.hostname || 'this device');
     this.els.firewallIntro.textContent = `To allow other devices on your network to reach ${host}:${port}, allow inbound connections for SparkX or open TCP port ${port} in your OS firewall.`;
 
     const os = this.getOSLabel();
@@ -657,7 +726,12 @@ class SparkXApp {
       ];
     }
 
-    this.els.firewallSteps.innerHTML = steps.map(s => `<div class="info-line"><span>${escapeHTML(s)}</span></div>`).join('');
+    this.els.firewallSteps.innerHTML = steps.map(s => {
+      const [, label, cmd] = s.match(/^(UFW|firewalld): (.*)$/) || [];
+      return cmd
+        ? `<div class="help-step">${label}<code>${escapeHTML(cmd)}</code></div>`
+        : `<div class="help-step">${escapeHTML(s)}</div>`;
+    }).join('');
   }
 
   openFirewallHelp() {
@@ -701,6 +775,7 @@ class SparkXApp {
     if (this.stagedFiles.length === 0 && !this.stagedText) {
       return this.toast('Select files or write text first', 'warning');
     }
+    if (!(await this.confirmDevice(peer))) return;
 
     const isText = !!this.stagedText;
     const payload = isText
@@ -721,8 +796,6 @@ class SparkXApp {
           'X-Sender-Name': this.els.deviceName.value || 'Browser User',
           'X-Protocol': this.settings.protocol,
           'X-Compression': this.settings.compression ? '1' : '0',
-          'X-Chunk-Size': String(this.settings.chunkSize),
-          'X-E2E': this.settings.e2e ? '1' : '0',
         },
         body: JSON.stringify(payload),
       });
@@ -760,6 +833,64 @@ class SparkXApp {
     this.toast(`Request sent to ${peer.name}`, 'success');
   }
 
+  isHost() {
+    return this.isAndroidApp || !!this.localSaveDir;
+  }
+
+  // Ask once to compare codes before sending to an unverified SparkX device.
+  async confirmDevice(peer) {
+    if (!this.isHost() || !peer.code || peer.trust === 'trusted') return true;
+    const warning = peer.trust === 'changed'
+      ? `WARNING: you trusted a device called ${peer.name} with a different code. Someone may be impersonating it.\n\n` : '';
+    if (!window.confirm(`${warning}${peer.name} shows code\n\n${peer.code}\n\nCheck it matches "Device code" on that device (Settings, This device). Trust it and send?`)) return false;
+    peer.trust = 'trusted';
+    return this.deviceRequest('POST', { fingerprint: peer.fingerprint, name: peer.name });
+  }
+
+  async deviceRequest(method, body) {
+    try {
+      const resp = await fetch('/api/devices', {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || 'Request failed');
+      this.renderSavedDevices(data);
+      return true;
+    } catch (err) {
+      this.toast(err.message, 'error');
+      return false;
+    }
+  }
+
+  renderSavedDevices(data) {
+    const box = document.getElementById('savedDevices');
+    if (!box) return;
+    const rows = [
+      ...data.trusted.map(d => ({ label: `${d.name} · ${d.code}`, action: 'Forget', body: { fingerprint: d.fingerprint } })),
+      ...data.added.map(a => ({ label: `Added: ${a}`, action: 'Remove', body: { address: a } })),
+    ];
+    box.textContent = '';
+    for (const row of rows) {
+      const line = document.createElement('div');
+      line.className = 'saved-device';
+      const label = document.createElement('span');
+      label.textContent = row.label;
+      const button = document.createElement('button');
+      button.className = 'btn-action';
+      button.textContent = row.action;
+      button.addEventListener('click', () => this.deviceRequest('DELETE', row.body));
+      line.append(label, button);
+      box.append(line);
+    }
+  }
+
+  refreshQR() {
+    const img = document.getElementById('tunnelQR');
+    if (img) img.src = `/api/qr.png?v=${Date.now()}`;
+  }
+
   startUpload(transferID) {
     const t = this.transfers.get(transferID);
     if (!t) return;
@@ -788,32 +919,15 @@ class SparkXApp {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `/api/upload/${transferID}`);
     xhr.setRequestHeader('X-Compression', this.settings.compression ? '1' : '0');
-    xhr.setRequestHeader('X-Chunk-Size', String(this.settings.chunkSize));
-    xhr.setRequestHeader('X-E2E', this.settings.e2e ? '1' : '0');
 
-    xhr.upload.onprogress = (e) => {
-      if (!e.lengthComputable) return;
-      t.percent = (e.loaded / e.total) * 100;
-      t.bytesSent = e.loaded;
-      t.speedTracker.record(e.loaded);
-      t.speed = t.speedTracker.bytesPerSecond();
-      t.message = 'Uploading...';
-      this.renderTransferItem(transferID);
-    };
-
+    // Progress comes from the server's "transfer_progress" messages, which count
+    // bytes the receiving side has written. xhr.upload would only count bytes
+    // handed to the local network stack.
     xhr.onload = () => {
       this.uploadXHR.delete(transferID);
-      if (xhr.status >= 200 && xhr.status < 300) {
-        t.percent = 100;
-        t.bytesSent = t.totalSize;
-        t.status = 'complete';
-        t.message = 'Delivered';
-        t.speed = 0;
-      } else {
-        t.status = 'rejected';
-        t.message = 'Upload failed';
+      if (xhr.status < 200 || xhr.status >= 300) {
+        this.updateTransfer(transferID, { status: 'rejected', message: 'Upload failed', speed: 0 });
       }
-      this.renderTransferItem(transferID);
     };
 
     xhr.onerror = () => {
@@ -842,15 +956,59 @@ class SparkXApp {
     if (this.els.setToggleMediaSave) this.els.setToggleMediaSave.checked = this.mediaSave;
 
     const hasAPI = typeof window.showDirectoryPicker === 'function';
-    const label = this.saveDirHandle ? this.saveDirName : (hasAPI ? 'Browser Default' : 'Downloads');
+    const nativeSaveName = this.isAndroidApp ? (window.Android.getDirectoryName('save') || 'App storage') : '';
+    const label = this.localSaveDir && !this.isAndroidApp ? this.localSaveDir
+      : this.saveDirHandle ? this.saveDirName : (this.isAndroidApp ? nativeSaveName : (hasAPI ? 'Browser Default' : 'Downloads'));
 
     if (this.els.saveDirDisplay) this.els.saveDirDisplay.textContent = label;
     if (this.els.setSaveDirLabel) this.els.setSaveDirLabel.textContent = label;
-    const mediaLabel = this.mediaDirHandle ? this.mediaDirName : (hasAPI ? 'Browser Default' : 'Downloads');
+    const nativeMediaName = this.isAndroidApp ? (window.Android.getDirectoryName('media') || 'App storage') : '';
+    const mediaLabel = (!this.isAndroidApp && this.localSaveDir) ? (this.hostMediaDir || 'Same as save folder') : this.mediaDirHandle ? this.mediaDirName : (this.isAndroidApp ? nativeMediaName : (hasAPI ? 'Browser Default' : 'Downloads'));
     if (this.els.setMediaDirLabel) this.els.setMediaDirLabel.textContent = mediaLabel;
   }
 
+  // Settings that only the computer or phone running SparkX can change.
+  applyRole() {
+    const onHost = this.isAndroidApp || !!this.localSaveDir;
+    const desktopHost = !this.isAndroidApp && !!this.localSaveDir;
+    document.body.classList.toggle('not-server-admin', !desktopHost);
+    document.body.classList.toggle('desktop-host', desktopHost);
+    document.body.classList.toggle('on-host', onHost);
+  }
+
+  async loadHostFolders() {
+    this.applyRole();
+    if (this.isAndroidApp || !this.localSaveDir) return;
+    const resp = await fetch('/api/save-dir');
+    if (resp.ok) this.useHostFolders(await resp.json());
+  }
+
+  useHostFolders(cfg) {
+    this.localSaveDir = cfg.dir;
+    this.hostMediaDir = cfg.media_dir;
+    this.mediaSave = cfg.media_save;
+    this.updateSaveUI();
+  }
+
+  async setHostFolders(change) {
+    const resp = await fetch('/api/save-dir', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(change) });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return this.toast(body.error || 'Could not change folder', 'error');
+    this.useHostFolders(body);
+    this.toast('Saved', 'success');
+  }
+
   async pickSaveDirectory() {
+    if (this.isAndroidApp) {
+      window.Android.chooseDirectory('save');
+      return;
+    }
+    if (this.localSaveDir) {
+      // This UI is on the host itself, so the server writes the files.
+      const dir = window.prompt('Folder to save received files in (full path):', this.localSaveDir);
+      if (dir) this.setHostFolders({ dir });
+      return;
+    }
     if (typeof window.showDirectoryPicker !== 'function') {
       return this.toast('Use Chrome/Edge to choose folders.', 'info');
     }
@@ -864,6 +1022,15 @@ class SparkXApp {
   }
 
   async pickMediaDirectory() {
+    if (this.isAndroidApp) {
+      window.Android.chooseDirectory('media');
+      return;
+    }
+    if (this.localSaveDir) {
+      const dir = window.prompt('Folder for images, video and audio (full path):', this.hostMediaDir || this.localSaveDir);
+      if (dir) this.setHostFolders({ media_dir: dir });
+      return;
+    }
     if (typeof window.showDirectoryPicker !== 'function') {
       return this.toast('Use Chrome/Edge to choose folders.', 'info');
     }
@@ -878,10 +1045,8 @@ class SparkXApp {
 
   syncSettingsUI() {
     if (this.els.setProtocolSelect) this.els.setProtocolSelect.value = this.settings.protocol;
-    if (this.els.setChunkSelect) this.els.setChunkSelect.value = String(this.settings.chunkSize);
     if (this.els.discoveryTimeoutSelect) this.els.discoveryTimeoutSelect.value = String(this.discoveryTimeoutSec || 30);
     if (this.els.setToggleComp) this.els.setToggleComp.checked = this.settings.compression;
-    if (this.els.setToggleE2E) this.els.setToggleE2E.checked = this.settings.e2e;
   }
 
   applyTheme(theme) {
@@ -921,9 +1086,9 @@ class SparkXApp {
         auto_save: 'Auto-save on receive', auto_save_desc: 'Automatically download incoming files',
         save_dir: 'Save Directory', change: 'Change',
         network_transfer: 'Network & Transfer', protocol: 'Protocol', protocol_desc: 'Encryption layer for file transfer',
-        chunk_size: 'Chunk Size', chunk_desc: 'Larger sizes are better for big files',
-        compress: 'Compress transfers', compress_desc: 'Gzip compression for text/code',
-        e2e: 'AES-256-GCM Encryption', e2e_desc: 'Extra E2E encryption layer',
+
+        compress: 'Compress transfers', compress_desc: 'For text and code on slow networks only; slower on fast Wi-Fi',
+       
         server_info: 'Server Info', name: 'Name', fingerprint: 'Fingerprint', version: 'Version', network: 'Network',
         firewall_help: 'Firewall / Port Access', firewall_desc: 'If other devices can’t connect, open the port in your OS firewall.', open: 'Open',
         appearance: 'Appearance', theme: 'Theme', theme_desc: 'Choose a color style',
@@ -957,9 +1122,9 @@ class SparkXApp {
         auto_save: 'Guardar automáticamente al recibir', auto_save_desc: 'Descarga automática de archivos entrantes',
         save_dir: 'Directorio de guardado', change: 'Cambiar',
         network_transfer: 'Red y Transferencia', protocol: 'Protocolo', protocol_desc: 'Capa de cifrado de transferencia',
-        chunk_size: 'Tamaño de bloque', chunk_desc: 'Mayor tamaño es mejor para archivos grandes',
+
         compress: 'Comprimir transferencias', compress_desc: 'Compresión gzip para texto/código',
-        e2e: 'Cifrado AES-256-GCM', e2e_desc: 'Capa extra de cifrado E2E',
+       
         server_info: 'Info del servidor', name: 'Nombre', fingerprint: 'Huella', version: 'Versión', network: 'Red',
         appearance: 'Apariencia', theme: 'Tema', theme_desc: 'Elige un estilo de color',
         language: 'Idioma', language_label: 'Idioma de la app', language_desc: 'Cambia etiquetas de la UI',
@@ -989,9 +1154,9 @@ class SparkXApp {
         auto_save: 'प्राप्त पर ऑटो-सेव', auto_save_desc: 'इनकमिंग फ़ाइलें स्वतः डाउनलोड करें',
         save_dir: 'सेव डायरेक्टरी', change: 'बदलें',
         network_transfer: 'नेटवर्क और ट्रांसफर', protocol: 'प्रोटोकॉल', protocol_desc: 'ट्रांसफर एन्क्रिप्शन लेयर',
-        chunk_size: 'चंक साइज', chunk_desc: 'बड़े फ़ाइलों के लिए बड़ा साइज बेहतर',
+
         compress: 'ट्रांसफर कम्प्रेस करें', compress_desc: 'टेक्स्ट/कोड के लिए gzip',
-        e2e: 'AES-256-GCM एन्क्रिप्शन', e2e_desc: 'अतिरिक्त E2E एन्क्रिप्शन',
+       
         server_info: 'सर्वर जानकारी', name: 'नाम', fingerprint: 'फिंगरप्रिंट', version: 'संस्करण', network: 'नेटवर्क',
         appearance: 'दिखावट', theme: 'थीम', theme_desc: 'रंग शैली चुनें',
         language: 'भाषा', language_label: 'ऐप भाषा', language_desc: 'UI लेबल बदलता है',
@@ -1021,9 +1186,9 @@ class SparkXApp {
         auto_save: 'Sauvegarde auto à la réception', auto_save_desc: 'Télécharge automatiquement les fichiers entrants',
         save_dir: 'Dossier de sauvegarde', change: 'Changer',
         network_transfer: 'Réseau & Transfert', protocol: 'Protocole', protocol_desc: 'Couche de chiffrement du transfert',
-        chunk_size: 'Taille des blocs', chunk_desc: 'Plus grand est meilleur pour gros fichiers',
+
         compress: 'Compresser les transferts', compress_desc: 'Compression gzip pour texte/code',
-        e2e: 'Chiffrement AES-256-GCM', e2e_desc: 'Couche E2E supplémentaire',
+       
         server_info: 'Infos serveur', name: 'Nom', fingerprint: 'Empreinte', version: 'Version', network: 'Réseau',
         appearance: 'Apparence', theme: 'Thème', theme_desc: 'Choisissez un style de couleur',
         language: 'Langue', language_label: 'Langue de l’app', language_desc: 'Change les libellés UI'
@@ -1040,9 +1205,9 @@ class SparkXApp {
         auto_save: 'Automatisch speichern', auto_save_desc: 'Lädt eingehende Dateien automatisch herunter',
         save_dir: 'Speicherort', change: 'Ändern',
         network_transfer: 'Netzwerk & Transfer', protocol: 'Protokoll', protocol_desc: 'Verschlüsselungsebene für Transfer',
-        chunk_size: 'Chunk-Größe', chunk_desc: 'Größer ist besser für große Dateien',
+
         compress: 'Transfers komprimieren', compress_desc: 'Gzip-Komprimierung für Text/Code',
-        e2e: 'AES-256-GCM Verschlüsselung', e2e_desc: 'Zusätzliche E2E-Schicht',
+       
         server_info: 'Serverinfo', name: 'Name', fingerprint: 'Fingerabdruck', version: 'Version', network: 'Netzwerk',
         appearance: 'Design', theme: 'Thema', theme_desc: 'Farbstil wählen',
         language: 'Sprache', language_label: 'App-Sprache', language_desc: 'Ändert UI-Texte'
@@ -1059,9 +1224,9 @@ class SparkXApp {
         auto_save: 'حفظ تلقائي عند الاستلام', auto_save_desc: 'تنزيل تلقائي للملفات الواردة',
         save_dir: 'مجلد الحفظ', change: 'تغيير',
         network_transfer: 'الشبكة والتحويل', protocol: 'البروتوكول', protocol_desc: 'طبقة تشفير النقل',
-        chunk_size: 'حجم القطعة', chunk_desc: 'الأكبر أفضل للملفات الكبيرة',
+
         compress: 'ضغط التحويلات', compress_desc: 'ضغط gzip للنصوص/الشفرة',
-        e2e: 'تشفير AES-256-GCM', e2e_desc: 'طبقة تشفير إضافية',
+       
         server_info: 'معلومات الخادم', name: 'الاسم', fingerprint: 'البصمة', version: 'الإصدار', network: 'الشبكة',
         appearance: 'المظهر', theme: 'الثيم', theme_desc: 'اختر نمط الألوان',
         language: 'اللغة', language_label: 'لغة التطبيق', language_desc: 'تغيير تسميات الواجهة'
@@ -1078,9 +1243,9 @@ class SparkXApp {
         auto_save: 'Salvataggio automatico', auto_save_desc: 'Scarica automaticamente i file in arrivo',
         save_dir: 'Cartella di salvataggio', change: 'Cambia',
         network_transfer: 'Rete e Trasferimento', protocol: 'Protocollo', protocol_desc: 'Livello di cifratura del trasferimento',
-        chunk_size: 'Dimensione chunk', chunk_desc: 'Più grande è meglio per file grandi',
+
         compress: 'Comprimi trasferimenti', compress_desc: 'Compressione gzip per testo/codice',
-        e2e: 'Cifratura AES-256-GCM', e2e_desc: 'Livello E2E aggiuntivo',
+       
         server_info: 'Info server', name: 'Nome', fingerprint: 'Impronta', version: 'Versione', network: 'Rete',
         appearance: 'Aspetto', theme: 'Tema', theme_desc: 'Scegli uno stile di colore',
         language: 'Lingua', language_label: 'Lingua app', language_desc: 'Cambia le etichette UI'
@@ -1097,9 +1262,9 @@ class SparkXApp {
         auto_save: 'Salvar automaticamente', auto_save_desc: 'Baixa arquivos recebidos automaticamente',
         save_dir: 'Diretório de salvamento', change: 'Alterar',
         network_transfer: 'Rede e Transferência', protocol: 'Protocolo', protocol_desc: 'Camada de criptografia de transferência',
-        chunk_size: 'Tamanho do bloco', chunk_desc: 'Maior é melhor para arquivos grandes',
+
         compress: 'Comprimir transferências', compress_desc: 'Compressão gzip para texto/código',
-        e2e: 'Criptografia AES-256-GCM', e2e_desc: 'Camada E2E adicional',
+       
         server_info: 'Info do servidor', name: 'Nome', fingerprint: 'Impressão digital', version: 'Versão', network: 'Rede',
         appearance: 'Aparência', theme: 'Tema', theme_desc: 'Escolha um estilo de cores',
         language: 'Idioma', language_label: 'Idioma do app', language_desc: 'Altera rótulos da UI'
@@ -1116,9 +1281,9 @@ class SparkXApp {
         auto_save: '自動保存', auto_save_desc: '受信ファイルを自動ダウンロード',
         save_dir: '保存先', change: '変更',
         network_transfer: 'ネットワークと転送', protocol: 'プロトコル', protocol_desc: '転送の暗号化レイヤー',
-        chunk_size: 'チャンクサイズ', chunk_desc: '大きいほど大容量向き',
+
         compress: '転送を圧縮', compress_desc: 'テキスト/コードのgzip圧縮',
-        e2e: 'AES-256-GCM 暗号化', e2e_desc: '追加のE2E暗号化',
+       
         server_info: 'サーバー情報', name: '名前', fingerprint: 'フィンガープリント', version: 'バージョン', network: 'ネットワーク',
         appearance: '外観', theme: 'テーマ', theme_desc: 'カラースタイルを選択',
         language: '言語', language_label: 'アプリ言語', language_desc: 'UIラベルを変更'
@@ -1135,9 +1300,9 @@ class SparkXApp {
         auto_save: '接收自动保存', auto_save_desc: '自动下载接收的文件',
         save_dir: '保存目录', change: '更改',
         network_transfer: '网络与传输', protocol: '协议', protocol_desc: '传输加密层',
-        chunk_size: '分块大小', chunk_desc: '大文件建议更大',
+
         compress: '压缩传输', compress_desc: '文本/代码使用 gzip',
-        e2e: 'AES-256-GCM 加密', e2e_desc: '额外端到端加密',
+       
         server_info: '服务器信息', name: '名称', fingerprint: '指纹', version: '版本', network: '网络',
         appearance: '外观', theme: '主题', theme_desc: '选择配色风格',
         language: '语言', language_label: '应用语言', language_desc: '更改界面文本'
@@ -1154,9 +1319,9 @@ class SparkXApp {
         auto_save: 'Автосохранение при получении', auto_save_desc: 'Автоматически загружать входящие файлы',
         save_dir: 'Папка сохранения', change: 'Изменить',
         network_transfer: 'Сеть и передача', protocol: 'Протокол', protocol_desc: 'Слой шифрования передачи',
-        chunk_size: 'Размер чанка', chunk_desc: 'Больше — лучше для больших файлов',
+
         compress: 'Сжимать передачи', compress_desc: 'Gzip для текста/кода',
-        e2e: 'Шифрование AES-256-GCM', e2e_desc: 'Дополнительный слой E2E',
+       
         server_info: 'Инфо сервера', name: 'Имя', fingerprint: 'Отпечаток', version: 'Версия', network: 'Сеть',
         appearance: 'Внешний вид', theme: 'Тема', theme_desc: 'Выберите цветовую схему',
         language: 'Язык', language_label: 'Язык приложения', language_desc: 'Меняет подписи интерфейса'
@@ -1173,15 +1338,29 @@ class SparkXApp {
         auto_save: 'Simpan otomatis saat menerima', auto_save_desc: 'Unduh otomatis file masuk',
         save_dir: 'Folder simpan', change: 'Ubah',
         network_transfer: 'Jaringan & Transfer', protocol: 'Protokol', protocol_desc: 'Lapisan enkripsi transfer',
-        chunk_size: 'Ukuran chunk', chunk_desc: 'Lebih besar lebih baik untuk file besar',
+
         compress: 'Kompres transfer', compress_desc: 'Kompresi gzip untuk teks/kode',
-        e2e: 'Enkripsi AES-256-GCM', e2e_desc: 'Lapisan E2E tambahan',
+       
         server_info: 'Info server', name: 'Nama', fingerprint: 'Sidik jari', version: 'Versi', network: 'Jaringan',
         appearance: 'Tampilan', theme: 'Tema', theme_desc: 'Pilih gaya warna',
         language: 'Bahasa', language_label: 'Bahasa aplikasi', language_desc: 'Mengubah label UI'
       }
     };
-    const map = dict[lang] || dict.en;
+    const sections = {
+      en: {"receiving": "Receiving", "receiving_hint": "Where files go", "security": "Security", "security_hint": "Who can send to you", "appearance_hint": "Theme and language", "about": "This device", "about_hint": "Address and connection help", "advanced": "Advanced", "advanced_hint": "Usually no need to change"},
+      es: {"receiving": "Recepción", "receiving_hint": "Dónde van los archivos", "security": "Seguridad", "security_hint": "Quién puede enviarte", "appearance_hint": "Tema e idioma", "about": "Este dispositivo", "about_hint": "Dirección y ayuda de conexión", "advanced": "Avanzado", "advanced_hint": "Normalmente no hace falta"},
+      hi: {"receiving": "प्राप्त करना", "receiving_hint": "फ़ाइलें कहाँ जाती हैं", "security": "सुरक्षा", "security_hint": "आपको कौन भेज सकता है", "appearance_hint": "थीम और भाषा", "about": "यह डिवाइस", "about_hint": "पता और कनेक्शन सहायता", "advanced": "उन्नत", "advanced_hint": "आमतौर पर बदलने की ज़रूरत नहीं"},
+      fr: {"receiving": "Réception", "receiving_hint": "Où vont les fichiers", "security": "Sécurité", "security_hint": "Qui peut vous envoyer", "appearance_hint": "Thème et langue", "about": "Cet appareil", "about_hint": "Adresse et aide à la connexion", "advanced": "Avancé", "advanced_hint": "Rarement nécessaire"},
+      de: {"receiving": "Empfangen", "receiving_hint": "Wohin Dateien gehen", "security": "Sicherheit", "security_hint": "Wer dir senden darf", "appearance_hint": "Design und Sprache", "about": "Dieses Gerät", "about_hint": "Adresse und Verbindungshilfe", "advanced": "Erweitert", "advanced_hint": "Meist nicht nötig"},
+      ar: {"receiving": "الاستلام", "receiving_hint": "أين تذهب الملفات", "security": "الأمان", "security_hint": "من يمكنه الإرسال إليك", "appearance_hint": "المظهر واللغة", "about": "هذا الجهاز", "about_hint": "العنوان ومساعدة الاتصال", "advanced": "متقدم", "advanced_hint": "لا حاجة لتغييرها عادة"},
+      it: {"receiving": "Ricezione", "receiving_hint": "Dove vanno i file", "security": "Sicurezza", "security_hint": "Chi può inviarti", "appearance_hint": "Tema e lingua", "about": "Questo dispositivo", "about_hint": "Indirizzo e aiuto connessione", "advanced": "Avanzate", "advanced_hint": "Di solito non serve"},
+      pt: {"receiving": "Recebimento", "receiving_hint": "Para onde vão os arquivos", "security": "Segurança", "security_hint": "Quem pode enviar", "appearance_hint": "Tema e idioma", "about": "Este dispositivo", "about_hint": "Endereço e ajuda de conexão", "advanced": "Avançado", "advanced_hint": "Geralmente não é preciso"},
+      ja: {"receiving": "受信", "receiving_hint": "ファイルの保存先", "security": "セキュリティ", "security_hint": "送信できる相手", "appearance_hint": "テーマと言語", "about": "このデバイス", "about_hint": "アドレスと接続ヘルプ", "advanced": "詳細設定", "advanced_hint": "通常は変更不要"},
+      zh: {"receiving": "接收", "receiving_hint": "文件保存位置", "security": "安全", "security_hint": "谁可以发给你", "appearance_hint": "主题和语言", "about": "本设备", "about_hint": "地址与连接帮助", "advanced": "高级", "advanced_hint": "通常无需更改"},
+      ru: {"receiving": "Получение", "receiving_hint": "Куда сохраняются файлы", "security": "Безопасность", "security_hint": "Кто может отправлять", "appearance_hint": "Тема и язык", "about": "Это устройство", "about_hint": "Адрес и помощь с подключением", "advanced": "Дополнительно", "advanced_hint": "Обычно не требуется"},
+      id: {"receiving": "Penerimaan", "receiving_hint": "Tempat file disimpan", "security": "Keamanan", "security_hint": "Siapa bisa mengirim", "appearance_hint": "Tema dan bahasa", "about": "Perangkat ini", "about_hint": "Alamat dan bantuan koneksi", "advanced": "Lanjutan", "advanced_hint": "Biasanya tak perlu diubah"}
+    };
+    const map = { ...(dict[lang] || dict.en), ...(sections[lang] || sections.en) };
     this.i18n = map;
     document.querySelectorAll('[data-i18n]').forEach(el => {
       const key = el.getAttribute('data-i18n');
@@ -1238,7 +1417,9 @@ class SparkXApp {
       if (this.els.infoProtocol) this.els.infoProtocol.textContent = this.serverInfo.tls_enabled ? 'HTTPS' : 'HTTP';
       if (this.els.infoFingerprint) this.els.infoFingerprint.textContent = this.serverInfo.fingerprint || 'N/A';
       if (this.els.infoVersion) this.els.infoVersion.textContent = this.serverInfo.version || '—';
-      if (this.els.infoNetwork) this.els.infoNetwork.textContent = this.detectNetwork();
+      const codeEl = document.getElementById('infoCode');
+      if (codeEl) codeEl.textContent = this.serverInfo.device_code || '—';
+      if (this.els.infoNetwork) this.els.infoNetwork.textContent = this.tunnelURL ? new URL(this.tunnelURL).host : location.host;
       if (this.els.serverPortInput) this.els.serverPortInput.value = String(this.serverInfo.port || '');
       if (this.els.discoveryTimeoutSelect && this.serverInfo.discovery_timeout_sec) {
         this.els.discoveryTimeoutSelect.value = String(this.serverInfo.discovery_timeout_sec);
@@ -1284,11 +1465,22 @@ class SparkXApp {
       case 'welcome':
         this.sessionID = msg.data.session_id;
         this.tunnelURL = msg.data.tunnel_url;
+        this.localSaveDir = msg.data.save_dir || '';
+        this.loadHostFolders();
+        this.updateSaveUI();
         this.els.tunnelLink.textContent = this.tunnelURL;
         this.setTunnelVisibility();
+        this.refreshQR();
+        if (this.isHost()) this.deviceRequest('GET');
         if (msg.data.server_name && this.els.infoServer && this.els.infoServer.textContent === '—') {
           this.els.infoServer.textContent = msg.data.server_name;
         }
+        break;
+      case 'address':
+        this.tunnelURL = msg.data;
+        this.els.tunnelLink.textContent = this.tunnelURL;
+        if (this.els.infoNetwork) this.els.infoNetwork.textContent = new URL(this.tunnelURL).host;
+        this.refreshQR();
         break;
       case 'peers':
         this.peers = msg.data || [];
@@ -1317,9 +1509,23 @@ class SparkXApp {
       case 'transfer_text':
         this.handleTransferText(msg.data);
         break;
-      case 'transfer_delivered':
-        this.updateTransfer(msg.data.id, { status: 'complete', message: 'Delivered', percent: 100 });
+      case 'transfer_delivered': {
+        const t = this.transfers.get(msg.data.id);
+        if (!t || t.direction !== 'out') break;
+        this.updateTransfer(msg.data.id, { status: 'complete', message: 'Delivered', percent: 100, bytesSent: t.totalSize, speed: 0 });
         this.toast('File delivered!', 'success');
+        break;
+      }
+      case 'transfer_staged':
+        this.updateTransfer(msg.data.id, { status: 'staged', message: 'Waiting for the receiver to download...', percent: 0, bytesSent: 0, speed: 0 });
+        break;
+      case 'transfer_saved':
+        this.updateTransfer(msg.data.id, { status: 'complete', message: "Sent to your browser's downloads", percent: 100, speed: 0 });
+        break;
+      case 'transfer_failed':
+        if (this.transfers.get(msg.data.id)?.status === 'rejected') break;
+        this.updateTransfer(msg.data.id, { status: 'rejected', message: 'Transfer failed', speed: 0 });
+        this.toast('Transfer failed', 'error');
         break;
     }
   }
@@ -1350,11 +1556,12 @@ class SparkXApp {
           const isWeb = p.kind === 'web';
           const icon = isWeb ? 'globe' : 'desktop';
           return `
-            <div class="peer-card" data-peer-id="${p.id}">
+            <div class="peer-card" data-peer-id="${escapeHTML(p.id)}">
               <div class="peer-avatar"><svg class="icon" aria-hidden="true"><use href="#icon-${icon}"></use></svg></div>
               <div class="peer-info">
                 <div class="peer-name">${escapeHTML(p.name)}</div>
                 <div class="peer-meta">${escapeHTML(isWeb ? p.ip : p.ip + ':' + p.port)}</div>
+                ${p.code ? `<div class="peer-code trust-${escapeHTML(p.trust)}">${p.trust === 'trusted' ? '✓ ' : p.trust === 'changed' ? '⚠ ' : ''}${escapeHTML(p.code)}</div>` : ''}
               </div>
             </div>`;
         }).join('');
@@ -1385,8 +1592,8 @@ class SparkXApp {
           <div class="transfer-meta">${escapeHTML(p.ip || '')}</div>
         </div>
         <div style="display:flex; gap:6px;">
-          <button class="btn-action" data-tunnel-action="block" data-id="${p.id}">Block</button>
-          <button class="btn-action" data-tunnel-action="close" data-id="${p.id}">End</button>
+          <button class="btn-action" data-tunnel-action="block" data-id="${escapeHTML(p.id)}">Block</button>
+          <button class="btn-action" data-tunnel-action="close" data-id="${escapeHTML(p.id)}">End</button>
         </div>
       </div>
     `).join('');
@@ -1411,8 +1618,8 @@ class SparkXApp {
     if (!this.tunnelURL) return;
     let isTunnelClient = false;
     try {
-      const tunnelHost = new URL(this.tunnelURL).host;
-      isTunnelClient = location.host === tunnelHost;
+      // Anyone who came over the network, by any of the host's addresses.
+      isTunnelClient = !this.isAndroidApp && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
     } catch (_) {}
     const tunnelTab = document.querySelector('.nav-item[data-tab="tunnel"]');
     if (tunnelTab) tunnelTab.style.display = isTunnelClient ? 'none' : '';
@@ -1427,46 +1634,36 @@ class SparkXApp {
   }
 
   renderRadarPeers() {
+    this.seenPeers = this.seenPeers || new Set();
     if (!this.els.radarField) return;
     const peers = this.peers.filter(p => p.id !== this.sessionID);
-    this.els.radarField.querySelectorAll('.radar-dot, .radar-label').forEach(n => n.remove());
-    const radius = this.els.radarField.clientWidth / 2 - 20;
+    this.els.radarField.querySelectorAll('.radar-node').forEach(n => n.remove());
+    // Spread devices evenly round one ring so they never sit on top of each other.
     peers.forEach((p, i) => {
-      let pos = this.radarPositions.get(p.id);
-      if (!pos) {
-        const angle = (i / Math.max(1, peers.length)) * Math.PI * 2 + (Math.random() * 0.6);
-        const r = radius * (0.3 + Math.random() * 0.6);
-        pos = { x: Math.cos(angle) * r, y: Math.sin(angle) * r };
-        this.radarPositions.set(p.id, pos);
-      }
-      const x = pos.x;
-      const y = pos.y;
-      const dot = document.createElement('div');
-      dot.className = 'radar-dot';
-      dot.style.left = `calc(50% + ${x}px)`;
-      dot.style.top = `calc(50% + ${y}px)`;
-      dot.title = p.name;
-      dot.addEventListener('click', () => this.sendToPeer(p));
-      const label = document.createElement('div');
-      label.className = 'radar-label';
-      label.style.left = `calc(50% + ${x}px)`;
-      label.style.top = `calc(50% + ${y}px)`;
-      label.textContent = p.name;
-      label.addEventListener('click', () => this.sendToPeer(p));
-      this.els.radarField.appendChild(dot);
-      this.els.radarField.appendChild(label);
+      const angle = -Math.PI / 2 + (i / peers.length) * Math.PI * 2;
+      const node = document.createElement('button');
+      node.className = this.seenPeers.has(p.id) ? 'radar-node' : 'radar-node enter';
+      this.seenPeers.add(p.id);
+      node.style.left = `${50 + Math.cos(angle) * 31}%`;
+      node.style.top = `${50 + Math.sin(angle) * 31}%`;
+      node.innerHTML = `
+        <span class="radar-node-icon"><svg class="icon" aria-hidden="true"><use href="#icon-${p.kind === 'web' ? 'globe' : 'desktop'}"></use></svg></span>
+        <span class="radar-node-name">${escapeHTML(p.name)}</span>`;
+      node.addEventListener('click', () => this.sendToPeer(p));
+      this.els.radarField.appendChild(node);
     });
-    // Cleanup positions for peers no longer present
-    const ids = new Set(peers.map(p => p.id));
-    for (const key of this.radarPositions.keys()) {
-      if (!ids.has(key)) this.radarPositions.delete(key);
-    }
+  }
+
+  // Lets the Android app stay awake while bytes are moving.
+  reportActivity() {
+    window.Android?.setTransferActive?.([...this.transfers.values()].some(t => t.status === 'uploading'));
   }
 
   updateTransfer(id, fields) {
     const t = this.transfers.get(id);
     if (t) {
       Object.assign(t, fields);
+      this.reportActivity();
       this.renderTransferItem(id);
       if (this.currentTransferId === id) this.updateTransferView();
     }
@@ -1481,38 +1678,39 @@ class SparkXApp {
     t.speedTracker = t.speedTracker || new SpeedTracker();
     t.speedTracker.record(data.bytes_sent);
     t.speed = t.speedTracker.bytesPerSecond();
-    if (t.status !== 'complete') t.status = 'uploading';
-    t.message = t.direction === 'in' ? 'Receiving...' : 'Uploading...';
+    if (t.status === 'staged') {
+      t.message = t.direction === 'in' ? 'Downloading to this browser...' : 'Receiver is downloading...';
+    } else if (t.status !== 'complete') {
+      t.status = 'uploading';
+      t.message = t.direction === 'in' ? 'Receiving...' : 'Sending...';
+    }
     this.renderTransferItem(t.id);
     if (this.currentTransferId === t.id) this.updateTransferView();
   }
 
   async handleTransferComplete(data) {
-    let t = this.transfers.get(data.id) || Array.from(this.transfers.values()).find(v => v.serverID === data.id);
-    if (t) {
-      t.status = 'complete';
-      t.percent = 100;
-      t.speed = 0;
-      t.completedFiles = data.files || [];
-      this.renderTransferItem(t.id);
-      if (this.currentTransferId === t.id) this.updateTransferView();
+    const t = this.transfers.get(data.id);
+    const files = data.files || [];
+    if (data.saved_to) {
+      // Already written to its final location on this device.
+      const where = files.length > 1 ? (this.localSaveDir || 'your save folder') : data.saved_to;
+      this.updateTransfer(data.id, { status: 'complete', message: `Saved to ${where}`, percent: 100, speed: 0, bytesSent: t?.totalSize || 0 });
+      this.toast(`Saved ${files.length} file(s) to ${where}`, 'success');
+      return;
     }
 
-    if (this.autoSave && data.files && data.files.length > 0) {
-      const dirLabel = this.saveDirHandle ? this.saveDirName : 'Downloads';
-      if (t) { t.message = `Saving to ${dirLabel}...`; this.renderTransferItem(t.id); }
-
-      let saved = 0;
-      for (const f of data.files) {
-        try {
-          await this.autoSaveFile(f);
-          saved++;
-        } catch (_) {}
+    // The files are on the host; this browser still has to download them.
+    this.updateTransfer(data.id, { status: 'staged', completedFiles: files, message: 'Ready to download', percent: 0, bytesSent: 0, speed: 0 });
+    if (!this.autoSave) {
+      this.toast('Files ready to download.', 'success');
+      return;
+    }
+    for (const f of files) {
+      try {
+        await this.autoSaveFile(f);
+      } catch (_) {
+        this.toast(`Could not save ${f.name}`, 'error');
       }
-      if (t) { t.message = `Saved ${saved} file(s) to ${dirLabel}`; this.renderTransferItem(t.id); }
-      this.toast(`${saved} file(s) saved to ${dirLabel}`, 'success');
-    } else {
-      this.toast('Transfer complete! Files ready to download.', 'success');
     }
   }
 
@@ -1532,16 +1730,28 @@ class SparkXApp {
   }
 
   showTransferRequest(data) {
-    this.pendingRequest = data;
-    const total = data.text ? data.text.length : (data.files || []).reduce((s, f) => s + f.size, 0);
+    data.files = data.files || []; // a text message has no file list
+    this.pendingRequests.set(data.id, data);
 
-    this.els.modalSender.textContent = `from ${data.from_name}`;
+    if (this.activeRequestID) return;
+    this.activeRequestID = data.id;
+    this.renderPendingRequest(data);
+  }
+
+  renderPendingRequest(data) {
+    const total = data.text ? data.text.length : (data.files || []).reduce((s, f) => s + f.size, 0);
+    this.els.modalSender.textContent = data.device && data.device !== data.from_name
+      ? `from ${data.from_name} (via ${data.device})` : `from ${data.from_name}`;
     this.els.modalBody.innerHTML = `
       ${data.text ? `<div class="modal-row"><span>Text</span><span>${fmtSize(data.text.length)}</span></div>` : ''}
       <div class="modal-row"><span>Files</span><span>${data.files.length}</span></div>
       <div class="modal-row"><span>Total Size</span><span>${fmtSize(total)}</span></div>
       ${data.folder_name ? `<div class="modal-row"><span>Folder</span><span>${escapeHTML(data.folder_name)}</span></div>` : ''}
+      ${data.code ? `<div class="modal-row"><span>Sender's code</span><span class="peer-code trust-${escapeHTML(data.trust)}">${escapeHTML(data.code)}</span></div>` : ''}
+      <div class="modal-row"><span>Identity</span><span class="trust-${escapeHTML(data.trust || 'new')}">${data.trust === 'trusted' ? '✓ Trusted' : data.trust === 'changed' ? '⚠ Name matches a trusted device, code does not' : data.code ? 'Not checked yet' : 'Cannot be verified'}</span></div>
     `;
+    document.getElementById('trustCheck').checked = false;
+    document.getElementById('trustRow').style.display = this.isHost() && data.code && data.trust !== 'trusted' ? '' : 'none';
 
     if (this.els.pinBlock) {
       this.els.pinBlock.style.display = this.pinEnabled ? 'block' : 'none';
@@ -1549,6 +1759,7 @@ class SparkXApp {
     }
     this.els.modalOverlay.classList.remove('hidden');
     this.playNotification();
+    window.Android?.notifyRequest?.(data.from_name);
 
     this.transfers.set(data.id, {
       id: data.id,
@@ -1567,17 +1778,31 @@ class SparkXApp {
     });
     this.renderTransfers();
 
-    if (this.autoAccept && (!this.pinEnabled || !this.pinCode)) {
+    // Only devices whose code was checked are accepted without asking.
+    if (this.autoAccept && data.trust === 'trusted' && (!this.pinEnabled || !this.pinCode)) {
       this.sendWS('accept_transfer', { id: data.id });
       this.els.modalOverlay.classList.add('hidden');
-      this.pendingRequest = null;
+      this.pendingRequests.delete(data.id);
+      this.activeRequestID = null;
       this.updateTransfer(data.id, { status: 'uploading', message: 'Receiving...' });
+      this.showNextPendingRequest();
+    }
+  }
+
+  showNextPendingRequest() {
+    if (this.activeRequestID || this.pendingRequests.size === 0) return;
+    const next = this.pendingRequests.values().next().value;
+    if (next) {
+      this.activeRequestID = next.id;
+      this.renderPendingRequest(next);
     }
   }
 
   respondTransfer(accept) {
-    if (!this.pendingRequest) return;
-    const id = this.pendingRequest.id;
+    if (!this.activeRequestID) return;
+    const id = this.activeRequestID;
+    const request = this.pendingRequests.get(id);
+    if (!request) return;
     if (accept && this.pinEnabled && this.pinCode) {
       const val = this.els.pinInput ? this.els.pinInput.value.trim() : '';
       if (val !== this.pinCode) {
@@ -1586,13 +1811,18 @@ class SparkXApp {
       }
     }
     this.sendWS(accept ? 'accept_transfer' : 'reject_transfer', { id });
+    if (accept && request.fingerprint && document.getElementById('trustCheck').checked) {
+      this.deviceRequest('POST', { fingerprint: request.fingerprint, name: request.device });
+    }
 
     if (accept) this.updateTransfer(id, { status: 'uploading', message: 'Receiving...' });
     else this.updateTransfer(id, { status: 'rejected', message: 'Rejected' });
 
     this.els.modalOverlay.classList.add('hidden');
-    this.pendingRequest = null;
+    this.pendingRequests.delete(id);
+    this.activeRequestID = null;
     if (accept) this.openTransferView(id);
+    this.showNextPendingRequest();
   }
 
   clearHistory(direction) {
@@ -1608,6 +1838,7 @@ class SparkXApp {
   }
 
   renderTransfers() {
+    this.reportActivity();
     const outItems = [];
     const inItems = [];
     const allItems = [];
@@ -1653,59 +1884,59 @@ class SparkXApp {
     const targets = el ? [el] : Array.from(document.querySelectorAll(`[data-transfer-id="${id}"]`));
     if (targets.length === 0) return;
 
+    t.time = t.time || Date.now();
     const isOut = t.direction === 'out';
     const fileCount = (t.files || []).length;
     const name = t.text ? 'Text message' : (t.folderName ? t.folderName : (fileCount <= 1 && t.files[0] ? t.files[0].name : `${fileCount} files`));
-    const targetLabel = isOut ? `To ${escapeHTML(t.to)}` : `From ${escapeHTML(t.from)}`;
-    const pct = Math.min(t.percent || 0, 100).toFixed(1);
-    const active = t.status === 'uploading';
+    const who = isOut ? `To ${escapeHTML(t.to)}` : `From ${escapeHTML(t.from)}`;
+    const when = new Date(t.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const pct = Math.min(t.percent || 0, 100).toFixed(0);
+    const active = t.status === 'uploading' || t.status === 'staged';
 
-    const completedFiles = (!isOut && t.status === 'complete' && Array.isArray(t.completedFiles)) ? t.completedFiles : [];
+    const completedFiles = (!isOut && (t.status === 'complete' || t.status === 'staged') && Array.isArray(t.completedFiles)) ? t.completedFiles : [];
     const filesHtml = completedFiles.length > 0 ? `
       <div class="transfer-files">
         ${completedFiles.map(f => `
           <div class="transfer-file">
             <span class="transfer-file-name">${escapeHTML(f.name)}</span>
             <span class="transfer-file-size">${fmtSize(f.size)}</span>
-            <a class="btn-action" href="${f.url}" download="${escapeHTML(f.name)}">Download</a>
+            <a class="btn-action" href="${escapeHTML(f.url)}" download="${escapeHTML(f.name)}">Download</a>
           </div>`).join('')}
       </div>` : '';
 
+    const shape = `${t.status}|${t.message}|${!!t.text}|${completedFiles.length}`;
     targets.forEach(target => {
+      const fill = target.querySelector('.progress-fill');
+      if (active && fill && target.dataset.shape === shape) {
+        fill.style.width = `${pct}%`;
+        fill.parentElement.nextElementSibling.textContent = `${pct}%${t.speed > 0 ? ` • ${fmtSpeed(t.speed)}` : ''}`;
+        return;
+      }
+      target.dataset.shape = shape;
       target.className = 'transfer-item';
       target.innerHTML = `
-      <div class="transfer-icon"><svg class="icon" aria-hidden="true"><use href="#icon-${isOut ? 'send' : 'receive'}"></use></svg></div>
-      <div class="transfer-info">
-        <div class="transfer-name">${escapeHTML(name)}</div>
-        <div class="transfer-meta">
-          <span>${targetLabel}</span>
-          <span class="transfer-tag ${isOut ? 'tag-send' : 'tag-recv'}">${isOut ? this.t('tag_send','Send') : this.t('tag_recv','Receive')}</span>
-          • <span>${fmtSize(t.bytesSent)} / ${fmtSize(t.totalSize)}</span>
-          ${active && t.speed > 0 ? ` • <span>${fmtSpeed(t.speed)}</span>` : ''}
+      <div class="transfer-head">
+        <div class="transfer-icon"><svg class="icon" aria-hidden="true"><use href="#icon-${isOut ? 'send' : 'receive'}"></use></svg></div>
+        <div class="transfer-info">
+          <div class="transfer-name">${escapeHTML(name)}</div>
+          <div class="transfer-meta">${who} • ${fmtSize(t.totalSize)} • ${when}</div>
         </div>
-        <div class="progress-bar ${t.status === 'complete' ? 'hidden' : ''}">
-          <div class="progress-fill" style="width:${pct}%"></div>
-        </div>
-        ${t.message ? `<div class="transfer-message">${escapeHTML(t.message)}</div>` : ''}
-        ${t.text ? `
-          <div class="transfer-message">${escapeHTML(t.text.length > 140 ? `${t.text.slice(0, 140)}...` : t.text)}</div>
-          <button class="btn-action transfer-copy-btn" data-copy-text="${escapeHTML(t.text)}">Copy</button>
-        ` : ''}
-        ${filesHtml}
+        <div class="transfer-status ${t.status}">${t.status}</div>
       </div>
-      <div class="transfer-status ${t.status}">${t.status}</div>
+      ${active ? `
+        <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
+        <div class="transfer-meta">${pct}%${t.speed > 0 ? ` • ${fmtSpeed(t.speed)}` : ''}</div>` : ''}
+      ${t.text ? `
+        <div class="transfer-text">${escapeHTML(t.text.length > 140 ? `${t.text.slice(0, 140)}...` : t.text)}</div>
+        <button class="btn-action transfer-copy-btn">Copy text</button>` : (t.message ? `<div class="transfer-message">${escapeHTML(t.message)}</div>` : '')}
+      ${filesHtml}
     `;
       target.onclick = () => this.openTransferView(id);
       const copyBtn = target.querySelector('.transfer-copy-btn');
       if (copyBtn) {
         copyBtn.addEventListener('click', (e) => {
           e.stopPropagation();
-          const text = copyBtn.getAttribute('data-copy-text') || '';
-          if (!text) return;
-          navigator.clipboard?.writeText(text).then(
-            () => this.toast('Text copied', 'success'),
-            () => this.toast('Copy failed', 'error')
-          );
+          this.copyText(t.text);
         });
       }
     });
@@ -1737,7 +1968,7 @@ class SparkXApp {
         let dir = targetHandle;
         for (const part of dirParts) {
           if (part && part !== '.' && part !== '..') {
-            dir = await targetHandle.getDirectoryHandle(part, { create: true });
+            dir = await dir.getDirectoryHandle(part, { create: true });
           }
         }
 
@@ -1763,6 +1994,26 @@ class SparkXApp {
     return false;
   }
 
+  async copyText(text) {
+    if (!text) return;
+    let ok = true;
+    if (window.Android?.copyText) {
+      window.Android.copyText(text);
+    } else {
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch (_) {
+        const box = document.createElement('textarea');
+        box.value = text;
+        document.body.appendChild(box);
+        box.select();
+        ok = document.execCommand('copy');
+        box.remove();
+      }
+    }
+    this.toast(ok ? 'Copied' : 'Copy failed', ok ? 'success' : 'error');
+  }
+
   toast(msg, type = 'info') {
     const t = document.createElement('div');
     t.className = `toast ${type}`;
@@ -1786,49 +2037,62 @@ class SparkXApp {
     const t = this.transfers.get(this.currentTransferId);
     if (!t) return;
     const isOut = t.direction === 'out';
-    const fileCount = (t.files || []).length;
-    const name = t.folderName ? t.folderName : (fileCount <= 1 && t.files[0] ? t.files[0].name : `${fileCount} files`);
+    const files = t.text ? [] : (t.files || []);
+    const finished = ['complete', 'rejected', 'failed'].includes(t.status);
+    const total = t.totalSize || 0;
+    const sent = t.status === 'complete' ? total : (t.bytesSent || 0);
+    const pct = t.status === 'complete' ? 100 : Math.min(t.percent || 0, 100);
+
+    // Files travel in order, so the running total tells how far each one is.
+    let before = 0;
+    const parts = files.map(f => {
+      const size = f.size || 0;
+      const part = t.status === 'complete' ? 1 : size ? Math.min(Math.max((sent - before) / size, 0), 1) : (sent > before ? 1 : 0);
+      before += size;
+      return part;
+    });
+    const done = parts.filter(x => x >= 1).length;
+
     this.els.transferTitle.textContent = isOut ? `Sending to ${t.to || 'Device'}` : `Receiving from ${t.from || 'Device'}`;
-    this.els.transferStatus.textContent = t.status;
+    this.els.transferStatus.textContent = (!isOut && t.status === 'uploading') ? 'receiving' : t.status;
     this.els.transferStatus.className = `transfer-status ${t.status}`;
-    this.els.transferMeta.textContent = `${name} • ${fmtSize(t.bytesSent || 0)} / ${fmtSize(t.totalSize || 0)}`;
-    const pct = Math.min(t.percent || 0, 100).toFixed(1);
+    this.els.transferPercent.textContent = `${pct.toFixed(0)}%`;
+    this.els.transferMeta.textContent = t.text ? `Text message • ${fmtSize(total)}`
+      : `${files.length > 1 ? `${done} of ${files.length} files • ` : ''}${fmtSize(sent)} / ${fmtSize(total)}`;
     this.els.transferProgressFill.style.width = `${pct}%`;
-    const speed = t.speed && t.speed > 0 ? ` • ${fmtSpeed(t.speed)}` : '';
+    const speed = t.speed > 0 && !finished ? ` • ${fmtSpeed(t.speed)}` : '';
     this.els.transferDetail.textContent = `${t.message || ''}${speed}`.trim();
 
-    const files = t.files || [];
-    if (t.text) {
-      this.els.transferFiles.innerHTML = `
+    // Build the rows once; later updates only move the bars, so scrolling stays put.
+    const key = `${this.currentTransferId}|${t.text ? 'text' : files.length}`;
+    const box = this.els.transferFiles;
+    if (box.dataset.key !== key) {
+      box.dataset.key = key;
+      box.innerHTML = t.text ? `
+        <div class="transfer-text">${escapeHTML(t.text)}</div>
+        <button class="btn-action primary" id="transferCopyBtn">Copy text</button>
+      ` : files.map(f => `
         <div class="transfer-file">
-          <span class="transfer-file-name">Text message</span>
-          <span class="transfer-file-size">${fmtSize(t.text.length)}</span>
-        </div>
-        <div class="transfer-message">${escapeHTML(t.text)}</div>
-        <button class="btn-action" id="transferCopyBtn">Copy</button>
-      `;
-      const btn = document.getElementById('transferCopyBtn');
-      if (btn) {
-        btn.onclick = () => {
-          navigator.clipboard?.writeText(t.text || '').then(
-            () => this.toast('Text copied', 'success'),
-            () => this.toast('Copy failed', 'error')
-          );
-        };
-      }
-    } else {
-      this.els.transferFiles.innerHTML = files.length === 0
-        ? ''
-        : files.map(f => `\n        <div class="transfer-file">\n          <span class="transfer-file-name">${escapeHTML(f.name)}</span>\n          <span class="transfer-file-size">${fmtSize(f.size || 0)}</span>\n        </div>`).join('');
+          <span class="transfer-file-name">${escapeHTML(f.name)}</span>
+          <span class="transfer-file-size">${fmtSize(f.size || 0)}</span>
+          <span class="transfer-file-state"></span>
+          <div class="progress-bar"><div class="progress-fill"></div></div>
+        </div>`).join('');
+      const btn = box.querySelector('#transferCopyBtn');
+      if (btn) btn.onclick = () => this.copyText(t.text);
     }
+    box.querySelectorAll('.transfer-file').forEach((row, i) => {
+      if (row.dataset.part === String(parts[i])) return;
+      row.dataset.part = parts[i];
+      row.classList.toggle('done', parts[i] >= 1);
+      row.querySelector('.progress-fill').style.width = `${parts[i] * 100}%`;
+      row.querySelector('.transfer-file-state').textContent = parts[i] >= 1 ? '✓' : parts[i] > 0 ? `${Math.floor(parts[i] * 100)}%` : '';
+    });
 
-    if (this.els.transferPrimaryBtn) {
-      this.els.transferPrimaryBtn.textContent = (this.i18n && this.i18n.done) ? this.i18n.done : 'Done';
-      this.els.transferPrimaryBtn.disabled = t.status !== 'complete';
-    }
-    if (this.els.transferCancelBtn) {
-      this.els.transferCancelBtn.textContent = (this.i18n && this.i18n.cancel) ? this.i18n.cancel : 'Cancel';
-    }
+    this.els.transferPrimaryBtn.textContent = (this.i18n && this.i18n.done) ? this.i18n.done : 'Done';
+    this.els.transferPrimaryBtn.disabled = !finished;
+    this.els.transferCancelBtn.textContent = (this.i18n && this.i18n.cancel) ? this.i18n.cancel : 'Cancel';
+    this.els.transferCancelBtn.classList.toggle('hidden', finished);
   }
 
   cancelTransfer(id) {
@@ -1839,7 +2103,7 @@ class SparkXApp {
     if (xhr) xhr.abort();
     this.uploadXHR.delete(id);
     this.pendingFiles.delete(id);
-    if (t.direction === 'in' && t.status === 'pending') {
+    if (t.direction === 'in' && ['pending', 'accepted', 'uploading'].includes(t.status)) {
       this.sendWS('reject_transfer', { id });
     }
     t.status = 'rejected';
@@ -1861,5 +2125,18 @@ class SparkXApp {
     } catch (_) {}
   }
 }
+
+window.onAndroidDirectorySelected = (kind, name) => {
+  if (!window.sparkx) return;
+  if (kind === 'media') {
+    window.sparkx.mediaDirName = name || 'App storage';
+    localStorage.setItem('sparkx_media_dir_name', window.sparkx.mediaDirName);
+  } else {
+    window.sparkx.saveDirName = name || 'App storage';
+    localStorage.setItem('sparkx_savedir_name', window.sparkx.saveDirName);
+  }
+  window.sparkx.updateSaveUI();
+  window.sparkx.toast(`${kind === 'media' ? 'Media' : 'Save'} location: ${name}`, 'success');
+};
 
 document.addEventListener('DOMContentLoaded', () => { window.sparkx = new SparkXApp(); });

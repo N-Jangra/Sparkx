@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/grandcat/zeroconf"
@@ -55,6 +56,8 @@ func peerFromEntry(entry *zeroconf.ServiceEntry) (Peer, bool) {
 
 	id := entry.Instance
 	name := entry.Instance
+	protocol := "http"
+	fingerprint := ""
 
 	for _, txt := range entry.Text {
 		if v, ok := strings.CutPrefix(txt, "id="); ok && v != "" {
@@ -63,12 +66,21 @@ func peerFromEntry(entry *zeroconf.ServiceEntry) (Peer, bool) {
 		if v, ok := strings.CutPrefix(txt, "name="); ok && v != "" {
 			name = v
 		}
+		if v, ok := strings.CutPrefix(txt, "fp="); ok {
+			fingerprint = v
+		}
+		if v, ok := strings.CutPrefix(txt, "protocol="); ok && v != "" {
+			protocol = v
+		}
 	}
 
 	return Peer{
-		ID:   id,
-		Name: name,
-		IP:   ip,
-		Port: entry.Port,
+		Fingerprint: fingerprint,
+		ID:          id,
+		Name:        name,
+		IP:          ip,
+		Port:        entry.Port,
+		Protocol:    protocol,
+		URL:         protocolOrHTTP(protocol) + "://" + ip + ":" + fmt.Sprint(entry.Port),
 	}, true
 }

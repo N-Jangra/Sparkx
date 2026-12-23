@@ -30,4 +30,14 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# Android/Gradle build output
+android/.gradle/
+android/.kotlin/
+android/**/build/
+android/app/libs/*.aar
+android/app/libs/*-sources.jar
 /sparkx
+/bin/
+/dist/
+*.deb

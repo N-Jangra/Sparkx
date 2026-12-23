@@ -1,0 +1,26 @@
+# Built by `make package-deb` / `make package-rpm`, which set the variables.
+name: sparkx
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+maintainer: SparkX maintainers
+description: LAN file sharing between devices, with a desktop window and a browser UI.
+license: MIT
+recommends:
+  - python3-gi
+  - gir1.2-gtk-3.0
+  - gir1.2-webkit2-4.1
+overrides:
+  rpm:
+    recommends:
+      - python3-gobject
+      - gtk3
+      - webkit2gtk4.1
+contents:
+  - src: ${BINARY}
+    dst: /usr/bin/sparkx
+    expand: true
+  - src: ./packaging/sparkx.desktop
+    dst: /usr/share/applications/sparkx.desktop
+  - src: ./packaging/sparkx.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/sparkx.svg

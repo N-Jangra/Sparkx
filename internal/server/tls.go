@@ -32,8 +32,19 @@ func certPaths() (certPath, keyPath string) {
 
 // LoadOrGenerateTLS loads existing TLS cert/key or generates a new self-signed pair.
 func LoadOrGenerateTLS() (tls.Certificate, error) {
-	certPath, keyPath := certPaths()
+	return loadOrGenerate(certPaths())
+}
 
+// LoadIdentity returns this device's certificate from dir, or from ~/.sparkx
+// when dir is empty, creating it the first time.
+func LoadIdentity(dir string) (tls.Certificate, error) {
+	if dir == "" {
+		return LoadOrGenerateTLS()
+	}
+	return loadOrGenerate(filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem"))
+}
+
+func loadOrGenerate(certPath, keyPath string) (tls.Certificate, error) {
 	if fileExists(certPath) && fileExists(keyPath) {
 		return tls.LoadX509KeyPair(certPath, keyPath)
 	}

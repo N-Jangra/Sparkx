@@ -1,51 +1,30 @@
-# SparkX Security Model
+# SparkX security
 
-## Overview
+SparkX is for networks you trust. Do not expose its ports to the internet.
 
-SparkX transfers files directly between devices on a local network. All communication happens over TLS-encrypted connections with self-signed certificates.
+## What is protected
 
-## Threat Model
+- **Encryption:** traffic between devices uses TLS 1.3. `--no-tls` turns this off.
+- **Consent:** the receiver accepts each transfer, unless it comes from a trusted device with auto-accept on, or `sparkx receive` is running.
+- **Identity:** a device proves it holds its key in each TLS handshake. Once you have compared its code and trusted it, the sender requires that key on every request, and the receiver ties each transfer to the sender's key. The code is 64 bits of the certificate's SHA-256.
+- **Other websites:** requests from other origins, and local requests under an unexpected host name (DNS rebinding), are refused.
+- **Host administration:** settings, app downloads, guest management and the older file API only work from the host itself.
+- **Files:** names and sizes are validated, and existing files are not overwritten.
 
-### What SparkX protects against
+## What is not protected
 
-- **Passive eavesdropping**: All data in transit is encrypted with TLS 1.2+.
-- **Accidental connections**: Peer fingerprints must be verified and trusted before transfers.
-- **Replay attacks**: TLS session management prevents replay of captured packets.
-- **Data tampering**: TLS provides integrity verification for all transferred data.
+- **A device you have not checked.** Certificates are self-signed, so on first contact anyone can claim any name. Compare the device code before trusting. Sending to an unchecked device encrypts the data but does not prove who receives it.
+- **Browser guests** cannot be verified: the browser only shows a certificate warning.
+- **`--no-tls`** removes identity checks along with encryption.
+- **Anyone on the network** can see device names, open the web page and send transfer requests.
+- **`sparkx receive`** lets anyone on the network write files to the save folder.
+- **The PIN** only guards the Accept button on your own device.
+- **Other users on the same computer** can reach SparkX over the loopback address and are treated as the host.
+- **Staged files** for browser guests stay in `~/.sparkx/web-transfers` until you delete them.
+- **Compromised devices** and denial of service are out of scope.
 
-### What SparkX does NOT protect against
+There is no encryption beyond TLS.
 
-- **Compromised endpoint**: If either device is compromised, the attacker has access to decrypted data.
-- **Local network attacks before trust**: The initial `/info` fetch (to get the fingerprint) is itself over TLS but with an unverified certificate. A sophisticated attacker could MITM this initial exchange. Verify fingerprints out-of-band (e.g., read them aloud) for maximum security.
-- **Denial of service**: An attacker on the same network can flood discovery or connection ports.
-- **Metadata leaks**: mDNS/UDP announcements reveal device names and ports on the LAN.
+## Stored files
 
-## Trust Model
-
-1. **First run**: SparkX generates a self-signed ECDSA TLS certificate stored at `~/.sparkx/cert.pem` and `~/.sparkx/key.pem`.
-2. **Fingerprint display**: The SHA-256 fingerprint of the certificate is displayed at startup and available via `GET /info`.
-3. **Trust on first use (TOFU)**: When connecting to a new peer, the user is prompted to verify and accept the peer's fingerprint.
-4. **Persistent trust**: Accepted fingerprints are stored in `~/.sparkx/trusted.json`.
-5. **Fingerprint mismatch**: If a known peer's fingerprint changes, the connection is rejected with a warning (possible MITM).
-
-## Optional E2E Encryption
-
-SparkX supports optional AES-256-GCM encryption for file payloads:
-
-- An ephemeral 256-bit key is generated per transfer.
-- Files are encrypted in chunks before transmission.
-- The encryption key must be shared out-of-band (e.g., displayed on sender, entered on receiver).
-- This provides defense-in-depth even if TLS is somehow compromised.
-
-## File Permissions
-
-- `~/.sparkx/key.pem`: `0600` (owner read/write only)
-- `~/.sparkx/cert.pem`: `0600`
-- `~/.sparkx/trusted.json`: `0600`
-
-## Recommendations
-
-- Always verify peer fingerprints out-of-band on untrusted networks.
-- Keep SparkX updated to get security fixes.
-- Do not expose SparkX ports to the internet (it is designed for LAN use only).
-- Use the optional E2E encryption for sensitive files.
+Trusted devices are kept in `known-devices.json`. The certificate and key are in `~/.sparkx/` (the app's private storage on Android). Keep `key.pem` private.
